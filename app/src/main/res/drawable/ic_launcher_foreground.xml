@@ -4,10 +4,50 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- 后层气泡（右上）：蓝紫渐变风格，代表群聊中的其他 Muse 成员 -->
+    <path
+        android:fillColor="#38BDF8"
+        android:fillAlpha="0.92"
+        android:pathData="M48,29 L73,29 C79,29 83,33 83,39 L83,51 C83,57 79,61 73,61 L71,61 L76,68 L63,61 L48,61 C42,61 38,57 38,51 L38,39 C38,33 42,29 48,29 Z" />
+
+    <!-- 后层气泡内的小圆点（群聊回复感） -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M30,72 L30,36 L38,36 L54,56 L70,36 L78,36 L78,72 L70,72 L70,48 L54,67 L38,48 L38,72 Z" />
+        android:fillAlpha="0.9"
+        android:pathData="M62,43 A2.2,2.2 0 1,0 62,47.4 A2.2,2.2 0 1,0 62,43 Z" />
     <path
-        android:fillColor="#60A5FA"
-        android:pathData="M54,28 A4,4 0 1,0 54,36 A4,4 0 1,0 54,28 Z" />
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.9"
+        android:pathData="M69,43 A2.2,2.2 0 1,0 69,47.4 A2.2,2.2 0 1,0 69,43 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.9"
+        android:pathData="M76,43 A2.2,2.2 0 1,0 76,47.4 A2.2,2.2 0 1,0 76,43 Z" />
+
+    <!-- 前层主气泡（左下/居中）：纯白高对比，带柔和投影轮廓 -->
+    <path
+        android:fillColor="#0B1120"
+        android:fillAlpha="0.22"
+        android:pathData="M35,43 L60,43 C66,43 70,47 70,53 L70,65 C70,71 66,75 60,75 L41,75 L30,82 L34,75 C29,74 25,70 25,65 L25,53 C25,47 29,43 35,43 Z" />
+
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,41 L59,41 C65,41 69,45 69,51 L69,63 C69,69 65,73 59,73 L40,73 L29,80 L33,73 C28,72 24,68 24,63 L24,51 C24,45 28,41 34,41 Z" />
+
+    <!-- 主气泡内的 Muse 四角星芒（AI 灵感核心） -->
+    <path
+        android:fillColor="#4F46E5"
+        android:pathData="M44.5,46.5 C45.2,52.6 46.9,54.3 53,55 C46.9,55.7 45.2,57.4 44.5,63.5 C43.8,57.4 42.1,55.7 36,55 C42.1,54.3 43.8,52.6 44.5,46.5 Z" />
+
+    <!-- 右侧副星芒（点缀多智能体协作） -->
+    <path
+        android:fillColor="#0EA5E9"
+        android:pathData="M56.5,49.2 C56.9,51.9 57.6,52.6 60.3,53 C57.6,53.4 56.9,54.1 56.5,56.8 C56.1,54.1 55.4,53.4 52.7,53 C55.4,52.6 56.1,51.9 56.5,49.2 Z" />
+
+    <!-- 小闪点 -->
+    <path
+        android:fillColor="#818CF8"
+        android:pathData="M55,61 A1.8,1.8 0 1,0 55,64.6 A1.8,1.8 0 1,0 55,61 Z" />
+
 </vector>

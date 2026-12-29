@@ -10,8 +10,8 @@ android {
         applicationId = "com.museconnect.shell"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 6
+        versionName = "1.0.5"
     }
 
     buildTypes {
@@ -22,7 +22,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // 使用调试签名方便直接安装测试；如需正式发布请在 CI 中替换为自己的 keystore
             signingConfig = signingConfigs.getByName("debug")
         }
         debug {

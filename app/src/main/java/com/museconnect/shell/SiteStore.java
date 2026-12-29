@@ -1,0 +1,165 @@
+package com.museconnect.shell;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.text.TextUtils;
+
+import org.json.JSONArray;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class SiteStore {
+
+    private static final String PREFS_NAME = "museconnect_prefs";
+    private static final String KEY_SITES = "sites_json";
+    private static final String KEY_ACTIVE_SITE_ID = "active_site_id";
+    private static final String KEY_IMMERSIVE = "immersive_mode";
+    private static final String KEY_AUTO_HIDE_BAR = "auto_hide_top_bar";
+    private static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
+    private static final String KEY_APP_LOCK = "app_lock_enabled";
+
+    // 旧版字段（用于自动平滑迁移）
+    private static final String LEGACY_SERVER_URL = "server_url";
+    private static final String LEGACY_ADMIN_TOKEN = "admin_token";
+    private static final String LEGACY_IGNORE_SSL = "ignore_ssl";
+    private static final String LEGACY_LAST_URL = "last_url";
+
+    private final SharedPreferences prefs;
+
+    public SiteStore(Context context) {
+        this.prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        migrateIfNeeded();
+    }
+
+    private void migrateIfNeeded() {
+        if (prefs.contains(KEY_SITES)) {
+            return;
+        }
+        String legacyUrl = prefs.getString(LEGACY_SERVER_URL, "").trim();
+        if (TextUtils.isEmpty(legacyUrl)) {
+            return;
+        }
+        SiteConfig site = new SiteConfig();
+        Uri uri = Uri.parse(legacyUrl);
+        site.name = !TextUtils.isEmpty(uri.getHost()) ? uri.getHost() : "MuseConnect";
+        site.url = legacyUrl;
+        site.token = prefs.getString(LEGACY_ADMIN_TOKEN, "").trim();
+        site.ignoreSsl = prefs.getBoolean(LEGACY_IGNORE_SSL, false);
+        site.lastUrl = prefs.getString(LEGACY_LAST_URL, "").trim();
+        List<SiteConfig> list = new ArrayList<>();
+        list.add(site);
+        saveSites(list);
+        setActiveSiteId(site.id);
+    }
+
+    public List<SiteConfig> loadSites() {
+        List<SiteConfig> list = new ArrayList<>();
+        String raw = prefs.getString(KEY_SITES, "");
+        if (TextUtils.isEmpty(raw)) {
+            return list;
+        }
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                SiteConfig s = SiteConfig.fromJson(arr.optJSONObject(i));
+                if (s != null) list.add(s);
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    public void saveSites(List<SiteConfig> sites) {
+        JSONArray arr = new JSONArray();
+        for (SiteConfig s : sites) {
+            if (s != null) arr.put(s.toJson());
+        }
+        prefs.edit().putString(KEY_SITES, arr.toString()).apply();
+    }
+
+    public void upsertSite(SiteConfig site) {
+        List<SiteConfig> list = loadSites();
+        boolean replaced = false;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).id.equals(site.id)) {
+                list.set(i, site);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            list.add(site);
+        }
+        saveSites(list);
+    }
+
+    public void deleteSite(String siteId) {
+        List<SiteConfig> list = loadSites();
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).id.equals(siteId)) {
+                list.remove(i);
+            }
+        }
+        saveSites(list);
+        if (siteId.equals(getActiveSiteId())) {
+            setActiveSiteId(list.isEmpty() ? "" : list.get(0).id);
+        }
+    }
+
+    public SiteConfig getActiveSite() {
+        List<SiteConfig> list = loadSites();
+        if (list.isEmpty()) {
+            return null;
+        }
+        String activeId = getActiveSiteId();
+        for (SiteConfig s : list) {
+            if (s.id.equals(activeId)) {
+                return s;
+            }
+        }
+        setActiveSiteId(list.get(0).id);
+        return list.get(0);
+    }
+
+    public String getActiveSiteId() {
+        return prefs.getString(KEY_ACTIVE_SITE_ID, "");
+    }
+
+    public void setActiveSiteId(String id) {
+        prefs.edit().putString(KEY_ACTIVE_SITE_ID, id != null ? id : "").apply();
+    }
+
+    public boolean isImmersive() {
+        return prefs.getBoolean(KEY_IMMERSIVE, true);
+    }
+
+    public void setImmersive(boolean value) {
+        prefs.edit().putBoolean(KEY_IMMERSIVE, value).apply();
+    }
+
+    public boolean isAutoHideTopBar() {
+        return prefs.getBoolean(KEY_AUTO_HIDE_BAR, false);
+    }
+
+    public void setAutoHideTopBar(boolean value) {
+        prefs.edit().putBoolean(KEY_AUTO_HIDE_BAR, value).apply();
+    }
+
+    public boolean isKeepScreenOn() {
+        return prefs.getBoolean(KEY_KEEP_SCREEN_ON, false);
+    }
+
+    public void setKeepScreenOn(boolean value) {
+        prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, value).apply();
+    }
+
+    public boolean isAppLockEnabled() {
+        return prefs.getBoolean(KEY_APP_LOCK, false);
+    }
+
+    public void setAppLockEnabled(boolean value) {
+        prefs.edit().putBoolean(KEY_APP_LOCK, value).apply();
+    }
+}
