@@ -374,7 +374,7 @@ public class MainActivity extends Activity {
                 .replace("\n", "")
                 .replace("\r", "");
         String js = "(function(){"
-                + "var inputs=document.querySelectorAll('input[type="password"],input[name*="token" i],input[placeholder*="token" i],input[placeholder*="令牌" i]');"
+                + "var inputs=document.querySelectorAll('input[type=\"password\"],input[name*=\"token\" i],input[placeholder*=\"token\" i],input[placeholder*=\"令牌\" i]');"
                 + "if(inputs.length>0 && !inputs[0].value){"
                 + "var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;"
                 + "setter.call(inputs[0],'" + escaped + "');"
