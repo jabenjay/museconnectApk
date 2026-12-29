@@ -231,6 +231,7 @@ final class TgUi {
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.setGravity(Gravity.BOTTOM);
+            w.setWindowAnimations(R.style.TgBottomSheetAnim);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.dimAmount = dark ? 0.62f : 0.42f;
@@ -297,6 +298,7 @@ final class TgUi {
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.setGravity(Gravity.CENTER);
+            w.setWindowAnimations(R.style.TgCenterDialogAnim);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.dimAmount = dark ? 0.62f : 0.42f;

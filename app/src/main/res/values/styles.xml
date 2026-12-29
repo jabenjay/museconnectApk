@@ -4,4 +4,14 @@
         <item name="android:statusBarColor">#00000000</item>
         <item name="android:navigationBarColor">#00000000</item>
     </style>
+
+    <style name="TgBottomSheetAnim">
+        <item name="android:windowEnterAnimation">@anim/tg_sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/tg_sheet_exit</item>
+    </style>
+
+    <style name="TgCenterDialogAnim">
+        <item name="android:windowEnterAnimation">@anim/tg_dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/tg_dialog_exit</item>
+    </style>
 </resources>

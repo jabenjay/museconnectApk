@@ -513,8 +513,15 @@ public class MainActivity extends Activity {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 if (newProgress >= 100) {
-                    progressBar.setVisibility(View.GONE);
+                    progressBar.setProgress(100);
+                    progressBar.animate().alpha(0f).setDuration(220)
+                            .withEndAction(() -> {
+                                progressBar.setVisibility(View.GONE);
+                                progressBar.setAlpha(1f);
+                            }).start();
                 } else {
+                    progressBar.animate().cancel();
+                    progressBar.setAlpha(1f);
                     progressBar.setVisibility(View.VISIBLE);
                     progressBar.setProgress(newProgress);
                 }
@@ -773,6 +780,7 @@ public class MainActivity extends Activity {
                 + "background:var(--selected)!important;color:var(--tg-accent)!important;font-weight:650!important;border:0!important;"
                 + "}"
                 + ".nav-footer .logout{height:34px!important;border-radius:10px!important;font-size:13px!important;}"
+                + ".main-nav a,.chat-tree [role='treeitem'],.topbar button,.gc-icon-button,.gc-send,.action-button{transition:background-color .16s ease,opacity .16s ease,transform .14s ease!important;}"
                 + ".session-create .session-create-button{"
                 + "height:36px!important;border-radius:12px!important;font-size:13px!important;"
                 + "background:var(--tg-surface-sec)!important;border:0.5px solid var(--tg-border)!important;"
@@ -1342,146 +1350,141 @@ public class MainActivity extends Activity {
     private void showSettingsHomeDialog() {
         boolean dark = isDarkTheme();
         TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "设置", true);
+        final Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            sheet.content.removeAllViews();
 
-        TgUi.addSectionLabel(sheet.content, dark, "外观与显示");
-        LinearLayout lookCard = TgUi.createCard(this, dark);
-        TgUi.addActionRow(lookCard, dark, "◑", TgUi.ICON_PURPLE, "主题",
-                store.getThemeLabel(), false, true, false, () -> {
-                    sheet.dismiss();
-                    showThemePickerDialog();
-                });
-        TgUi.addToggleRow(lookCard, dark, "⛶", TgUi.ICON_BLUE, "隐藏通知栏",
-                "", store.isImmersive(), false, () -> {
-                    store.setImmersive(!store.isImmersive());
-                    applyImmersiveMode();
-                    sheet.dismiss();
-                    showSettingsHomeDialog();
-                });
-        TgUi.addToggleRow(lookCard, dark, "⇵", TgUi.ICON_TEAL, "顶栏自动隐藏",
-                "", store.isAutoHideTopBar(), false, () -> {
-                    store.setAutoHideTopBar(!store.isAutoHideTopBar());
-                    applyGlobalFlags();
-                    sheet.dismiss();
-                    showSettingsHomeDialog();
-                });
-        TgUi.addToggleRow(lookCard, dark, "☀", TgUi.ICON_ORANGE, "屏幕常亮",
-                "", store.isKeepScreenOn(), true, () -> {
-                    store.setKeepScreenOn(!store.isKeepScreenOn());
-                    applyGlobalFlags();
-                    sheet.dismiss();
-                    showSettingsHomeDialog();
-                });
-        sheet.content.addView(lookCard);
+            TgUi.addSectionLabel(sheet.content, dark, "外观与显示");
+            LinearLayout lookCard = TgUi.createCard(this, dark);
+            TgUi.addActionRow(lookCard, dark, "◑", TgUi.ICON_PURPLE, "主题",
+                    store.getThemeLabel(), false, true, false, () -> {
+                        sheet.dismiss();
+                        showThemePickerDialog();
+                    });
+            TgUi.addToggleRow(lookCard, dark, "⛶", TgUi.ICON_BLUE, "隐藏通知栏",
+                    "", store.isImmersive(), false, () -> {
+                        store.setImmersive(!store.isImmersive());
+                        applyImmersiveMode();
+                        rebuild[0].run();
+                    });
+            TgUi.addToggleRow(lookCard, dark, "⇵", TgUi.ICON_TEAL, "顶栏自动隐藏",
+                    "", store.isAutoHideTopBar(), false, () -> {
+                        store.setAutoHideTopBar(!store.isAutoHideTopBar());
+                        applyGlobalFlags();
+                        rebuild[0].run();
+                    });
+            TgUi.addToggleRow(lookCard, dark, "☀", TgUi.ICON_ORANGE, "屏幕常亮",
+                    "", store.isKeepScreenOn(), true, () -> {
+                        store.setKeepScreenOn(!store.isKeepScreenOn());
+                        applyGlobalFlags();
+                        rebuild[0].run();
+                    });
+            sheet.content.addView(lookCard);
 
-        TgUi.addSectionLabel(sheet.content, dark, "当前站点");
-        LinearLayout siteCard = TgUi.createCard(this, dark);
-        TgUi.addActionRow(siteCard, dark, "✎", TgUi.ICON_BLUE, "编辑站点信息",
-                "", false, true, false, () -> {
-                    sheet.dismiss();
-                    showSiteEditorDialog(currentSite, false);
-                });
-        TgUi.addActionRow(siteCard, dark, "Aa", TgUi.ICON_INDIGO, "网页缩放比例",
-                (currentSite != null ? currentSite.zoomPercent : 100) + "%",
-                false, true, false, () -> {
-                    sheet.dismiss();
-                    showZoomDialog();
-                });
-        TgUi.addToggleRow(siteCard, dark, "🖥", TgUi.ICON_SLATE, "电脑版 UA",
-                "",
-                currentSite != null && currentSite.desktopUa, false, () -> {
-                    if (currentSite == null) return;
-                    currentSite.desktopUa = !currentSite.desktopUa;
-                    store.upsertSite(currentSite);
-                    applySiteConfig(currentSite);
-                    if (webView != null) webView.reload();
-                    sheet.dismiss();
-                    showSettingsHomeDialog();
-                });
-        TgUi.addToggleRow(siteCard, dark, "I", TgUi.ICON_TEAL, "解除文字选择限制",
-                "", currentSite != null && currentSite.forceSelectText, false, () -> {
-                    if (currentSite == null) return;
-                    currentSite.forceSelectText = !currentSite.forceSelectText;
-                    store.upsertSite(currentSite);
-                    if (webView != null) injectSiteEnhancements(webView);
-                    sheet.dismiss();
-                    showSettingsHomeDialog();
-                });
-        TgUi.addToggleRow(siteCard, dark, "✈", TgUi.ICON_BLUE, "Telegram 全局主题与融合顶栏",
-                "", currentSite != null && currentSite.compactChatHeader, false, () -> {
-                    if (currentSite == null) return;
-                    currentSite.compactChatHeader = !currentSite.compactChatHeader;
-                    store.upsertSite(currentSite);
-                    if (!currentSite.compactChatHeader) {
-                        setTopBarFusedHidden(false);
-                    }
-                    if (webView != null) webView.reload();
-                    sheet.dismiss();
-                    showSettingsHomeDialog();
-                });
-        TgUi.addActionRow(siteCard, dark, "↪", TgUi.ICON_RED, "退出当前站点 / 重新登录",
-                "", true, true, true, () -> {
-                    sheet.dismiss();
-                    showLogoutConfirmDialog();
-                });
-        sheet.content.addView(siteCard);
+            TgUi.addSectionLabel(sheet.content, dark, "当前站点");
+            LinearLayout siteCard = TgUi.createCard(this, dark);
+            TgUi.addActionRow(siteCard, dark, "✎", TgUi.ICON_BLUE, "编辑站点信息",
+                    "", false, true, false, () -> {
+                        sheet.dismiss();
+                        showSiteEditorDialog(currentSite, false);
+                    });
+            TgUi.addActionRow(siteCard, dark, "Aa", TgUi.ICON_INDIGO, "网页缩放比例",
+                    (currentSite != null ? currentSite.zoomPercent : 100) + "%",
+                    false, true, false, () -> {
+                        sheet.dismiss();
+                        showZoomDialog();
+                    });
+            TgUi.addToggleRow(siteCard, dark, "🖥", TgUi.ICON_SLATE, "电脑版 UA",
+                    "", currentSite != null && currentSite.desktopUa, false, () -> {
+                        if (currentSite == null) return;
+                        currentSite.desktopUa = !currentSite.desktopUa;
+                        store.upsertSite(currentSite);
+                        applySiteConfig(currentSite);
+                        if (webView != null) webView.reload();
+                        rebuild[0].run();
+                    });
+            TgUi.addToggleRow(siteCard, dark, "I", TgUi.ICON_TEAL, "解除文字选择限制",
+                    "", currentSite != null && currentSite.forceSelectText, false, () -> {
+                        if (currentSite == null) return;
+                        currentSite.forceSelectText = !currentSite.forceSelectText;
+                        store.upsertSite(currentSite);
+                        if (webView != null) injectSiteEnhancements(webView);
+                        rebuild[0].run();
+                    });
+            TgUi.addToggleRow(siteCard, dark, "✈", TgUi.ICON_BLUE, "Telegram 全局主题与融合顶栏",
+                    "", currentSite != null && currentSite.compactChatHeader, false, () -> {
+                        if (currentSite == null) return;
+                        currentSite.compactChatHeader = !currentSite.compactChatHeader;
+                        store.upsertSite(currentSite);
+                        if (!currentSite.compactChatHeader) {
+                            setTopBarFusedHidden(false);
+                        }
+                        if (webView != null) webView.reload();
+                        rebuild[0].run();
+                    });
+            TgUi.addActionRow(siteCard, dark, "↪", TgUi.ICON_RED, "退出当前站点 / 重新登录",
+                    "", true, true, true, () -> {
+                        sheet.dismiss();
+                        showLogoutConfirmDialog();
+                    });
+            sheet.content.addView(siteCard);
 
-        TgUi.addSectionLabel(sheet.content, dark, "后台保活");
-        LinearLayout keepCard = TgUi.createCard(this, dark);
-        TgUi.addToggleRow(keepCard, dark, "⚡", TgUi.ICON_GREEN, "后台常驻保活",
-                "", store.isKeepAliveEnabled(), false, () -> {
-                    store.setKeepAliveEnabled(!store.isKeepAliveEnabled());
-                    syncKeepAliveService();
-                    Toast.makeText(this, store.isKeepAliveEnabled()
-                            ? "已开启后台保活" : "已关闭后台保活", Toast.LENGTH_SHORT).show();
-                    sheet.dismiss();
-                    showSettingsHomeDialog();
-                });
-        TgUi.addActionRow(keepCard, dark, "🔋", TgUi.ICON_GREEN, "忽略电池优化",
-                isIgnoringBatteryOptimizations() ? "已放行" : "去放行",
-                false, true, false, () -> {
-                    sheet.dismiss();
-                    requestIgnoreBatteryOptimizations();
-                });
-        TgUi.addActionRow(keepCard, dark, "⚙", TgUi.ICON_SLATE, "系统后台权限设置",
-                "", false, true, true, () -> {
-                    sheet.dismiss();
-                    openAppDetailsSettings();
-                });
-        sheet.content.addView(keepCard);
+            TgUi.addSectionLabel(sheet.content, dark, "后台保活");
+            LinearLayout keepCard = TgUi.createCard(this, dark);
+            TgUi.addToggleRow(keepCard, dark, "⚡", TgUi.ICON_GREEN, "后台常驻保活",
+                    "", store.isKeepAliveEnabled(), false, () -> {
+                        store.setKeepAliveEnabled(!store.isKeepAliveEnabled());
+                        syncKeepAliveService();
+                        Toast.makeText(this, store.isKeepAliveEnabled()
+                                ? "已开启后台保活" : "已关闭后台保活", Toast.LENGTH_SHORT).show();
+                        rebuild[0].run();
+                    });
+            TgUi.addActionRow(keepCard, dark, "🔋", TgUi.ICON_GREEN, "忽略电池优化",
+                    isIgnoringBatteryOptimizations() ? "已放行" : "去放行",
+                    false, true, false, () -> {
+                        sheet.dismiss();
+                        requestIgnoreBatteryOptimizations();
+                    });
+            TgUi.addActionRow(keepCard, dark, "⚙", TgUi.ICON_SLATE, "系统后台权限设置",
+                    "", false, true, true, () -> {
+                        sheet.dismiss();
+                        openAppDetailsSettings();
+                    });
+            sheet.content.addView(keepCard);
 
-        TgUi.addSectionLabel(sheet.content, dark, "安全与存储");
-        LinearLayout secCard = TgUi.createCard(this, dark);
-        TgUi.addToggleRow(secCard, dark, "🔒", TgUi.ICON_ORANGE, "应用锁",
-                "", store.isAppLockEnabled(), false, () -> {
-                    store.setAppLockEnabled(!store.isAppLockEnabled());
-                    Toast.makeText(this, store.isAppLockEnabled()
-                            ? "已开启应用锁" : "已关闭应用锁", Toast.LENGTH_SHORT).show();
-                    sheet.dismiss();
-                    showSettingsHomeDialog();
-                });
-        String cacheSummary = formatBytesShort(ImageViewerDialog.getDiskCacheSizeBytes(this))
-                + " / " + store.getMaxCacheMb() + " MB";
-        TgUi.addActionRow(secCard, dark, "💾", TgUi.ICON_BLUE, "最大图片缓存",
-                cacheSummary, false, true, false, () -> {
-                    sheet.dismiss();
-                    showCacheLimitDialog();
-                });
-        TgUi.addActionRow(secCard, dark, "≡", TgUi.ICON_SLATE, "调试日志",
-                debugLogs.size() + " 条", false, true, true, () -> {
-                    sheet.dismiss();
-                    showDebugLogDialog();
-                });
-        sheet.content.addView(secCard);
+            TgUi.addSectionLabel(sheet.content, dark, "安全与存储");
+            LinearLayout secCard = TgUi.createCard(this, dark);
+            TgUi.addToggleRow(secCard, dark, "🔒", TgUi.ICON_ORANGE, "应用锁",
+                    "", store.isAppLockEnabled(), false, () -> {
+                        store.setAppLockEnabled(!store.isAppLockEnabled());
+                        Toast.makeText(this, store.isAppLockEnabled()
+                                ? "已开启应用锁" : "已关闭应用锁", Toast.LENGTH_SHORT).show();
+                        rebuild[0].run();
+                    });
+            String cacheSummary = formatBytesShort(ImageViewerDialog.getDiskCacheSizeBytes(this))
+                    + " / " + store.getMaxCacheMb() + " MB";
+            TgUi.addActionRow(secCard, dark, "💾", TgUi.ICON_BLUE, "最大图片缓存",
+                    cacheSummary, false, true, false, () -> {
+                        sheet.dismiss();
+                        showCacheLimitDialog();
+                    });
+            TgUi.addActionRow(secCard, dark, "≡", TgUi.ICON_SLATE, "调试日志",
+                    debugLogs.size() + " 条", false, true, true, () -> {
+                        sheet.dismiss();
+                        showDebugLogDialog();
+                    });
+            sheet.content.addView(secCard);
 
-        TgUi.addSectionLabel(sheet.content, dark, "关于");
-        LinearLayout aboutCard = TgUi.createCard(this, dark);
-        TgUi.addActionRow(aboutCard, dark, "i", TgUi.ICON_BLUE, "关于与检查更新",
-                "v" + getVersionName(), false, true, true, () -> {
-                    sheet.dismiss();
-                    showAboutDialog();
-                });
-        sheet.content.addView(aboutCard);
-
+            TgUi.addSectionLabel(sheet.content, dark, "关于");
+            LinearLayout aboutCard = TgUi.createCard(this, dark);
+            TgUi.addActionRow(aboutCard, dark, "i", TgUi.ICON_BLUE, "关于与检查更新",
+                    "v" + getVersionName(), false, true, true, () -> {
+                        sheet.dismiss();
+                        showAboutDialog();
+                    });
+            sheet.content.addView(aboutCard);
+        };
+        rebuild[0].run();
         sheet.show();
     }
 

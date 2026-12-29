@@ -1,5 +1,6 @@
 package com.museconnect.shell;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.app.DownloadManager;
@@ -35,6 +36,11 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import java.util.Set;
+import java.util.Iterator;
+import java.util.HashSet;
+import java.util.HashMap;
+import android.view.animation.DecelerateInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.URLUtil;
 import android.widget.FrameLayout;
@@ -79,6 +85,14 @@ public class ImageViewerDialog extends Dialog {
 
     private FrameLayout rootLayout;
     private ZoomableImageView imageView;
+    private ImageView neighborView;
+    private final Map<String, Bitmap> decodedBitmaps = new HashMap<>();
+    private final Set<String> prefetchingUrls = new HashSet<>();
+    private int activeNeighborDir = 0;
+    private boolean isAnimatingSwitch = false;
+    private boolean isExiting = false;
+    private float pageGapPx = 0f;
+    private final DecelerateInterpolator smoothInterpolator = new DecelerateInterpolator(1.8f);
     private ProgressBar loadingBar;
     private TextView errorView;
     private TextView counterView;
@@ -152,6 +166,18 @@ public class ImageViewerDialog extends Dialog {
         rootLayout = new FrameLayout(activity);
         rootLayout.setBackgroundColor(Color.BLACK);
 
+        float initDensity = activity.getResources().getDisplayMetrics().density;
+        pageGapPx = 16f * initDensity;
+
+        neighborView = new ImageView(activity);
+        neighborView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        neighborView.setVisibility(View.GONE);
+        neighborView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        rootLayout.addView(neighborView);
+
         imageView = new ZoomableImageView(activity);
         imageView.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -160,8 +186,8 @@ public class ImageViewerDialog extends Dialog {
         imageView.setCallbacks(
                 this::safeDismiss,
                 this::showActionsMenu,
-                () -> switchBy(1),
-                () -> switchBy(-1),
+                this::onHorizontalDrag,
+                this::onHorizontalRelease,
                 this::updateDragFade
         );
         rootLayout.addView(imageView);
@@ -227,9 +253,20 @@ public class ImageViewerDialog extends Dialog {
             dismissed = true;
             requestToken++;
             if (imageView != null) {
+                imageView.animate().cancel();
                 imageView.setImageBitmap(null);
             }
-            recycleCurrentBitmap();
+            if (neighborView != null) {
+                neighborView.animate().cancel();
+                neighborView.setImageBitmap(null);
+            }
+            decodedBitmap = null;
+            for (Bitmap b : decodedBitmaps.values()) {
+                if (b != null && !b.isRecycled()) {
+                    b.recycle();
+                }
+            }
+            decodedBitmaps.clear();
         });
     }
 
@@ -237,6 +274,17 @@ public class ImageViewerDialog extends Dialog {
     protected void onStart() {
         super.onStart();
         applyFullscreenBars();
+        if (rootLayout != null) {
+            rootLayout.setAlpha(0f);
+            rootLayout.animate().alpha(1f).setDuration(200)
+                    .setInterpolator(smoothInterpolator).start();
+        }
+        if (imageView != null) {
+            imageView.setScaleX(0.93f);
+            imageView.setScaleY(0.93f);
+            imageView.animate().scaleX(1f).scaleY(1f).setDuration(220)
+                    .setInterpolator(smoothInterpolator).start();
+        }
         if (!imageUrls.isEmpty() && decodedBitmap == null) {
             fetchCurrentImage();
         }
@@ -270,8 +318,28 @@ public class ImageViewerDialog extends Dialog {
     }
 
     private void safeDismiss() {
+        if (dismissed || isExiting || !isShowing()) return;
+        isExiting = true;
         try {
-            if (!dismissed && isShowing()) {
+            if (imageView != null && Math.abs(imageView.getTranslationY()) > 100f) {
+                // 上下滑退出：直接淡出背景并关闭
+                rootLayout.animate().alpha(0f).setDuration(140)
+                        .setInterpolator(smoothInterpolator)
+                        .withEndAction(() -> {
+                            try { if (!dismissed && isShowing()) dismiss(); } catch (Throwable ignored) {}
+                        }).start();
+            } else if (rootLayout != null) {
+                // 轻触关闭：轻微缩小 + 淡出
+                if (imageView != null) {
+                    imageView.animate().scaleX(0.93f).scaleY(0.93f).setDuration(170)
+                            .setInterpolator(smoothInterpolator).start();
+                }
+                rootLayout.animate().alpha(0f).setDuration(170)
+                        .setInterpolator(smoothInterpolator)
+                        .withEndAction(() -> {
+                            try { if (!dismissed && isShowing()) dismiss(); } catch (Throwable ignored) {}
+                        }).start();
+            } else {
                 dismiss();
             }
         } catch (Throwable ignored) {
@@ -295,44 +363,348 @@ public class ImageViewerDialog extends Dialog {
         }
     }
 
-    private void switchBy(int delta) {
-        if (imageUrls.size() <= 1) {
-            Toast.makeText(activity, "只有这一张图片", Toast.LENGTH_SHORT).show();
-            return;
+    private float getPageStride() {
+        int w = rootLayout != null ? rootLayout.getWidth() : 0;
+        if (w <= 0) {
+            w = activity.getResources().getDisplayMetrics().widthPixels;
         }
-        int next = currentIndex + delta;
-        if (next < 0) {
-            Toast.makeText(activity, "已经是第一张", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (next >= imageUrls.size()) {
-            Toast.makeText(activity, "已经是最后一张", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        currentIndex = next;
-        updateCounter();
-        imageView.setTranslationX(0f);
-        imageView.setTranslationY(0f);
-        rootLayout.setBackgroundColor(Color.BLACK);
-        fetchCurrentImage();
+        return Math.max(1, w) + pageGapPx;
     }
 
-    private void recycleCurrentBitmap() {
-        Bitmap old = decodedBitmap;
-        decodedBitmap = null;
-        if (old != null && !old.isRecycled()) {
-            old.recycle();
+    private void onHorizontalDrag(float rawTotalX) {
+        if (isAnimatingSwitch) return;
+        if (imageUrls.size() <= 1) {
+            imageView.setTranslationX(rawTotalX * 0.25f);
+            return;
         }
+        int dir = rawTotalX < 0 ? 1 : -1;
+        int nextIdx = currentIndex + dir;
+        if (nextIdx < 0 || nextIdx >= imageUrls.size()) {
+            // 第一张向右或最后一张向左：阻尼橡皮筋回弹
+            activeNeighborDir = 0;
+            neighborView.setVisibility(View.GONE);
+            imageView.setTranslationX(rawTotalX * 0.28f);
+            return;
+        }
+        float stride = getPageStride();
+        imageView.setTranslationX(rawTotalX);
+        if (activeNeighborDir != dir) {
+            activeNeighborDir = dir;
+            String nextUrl = imageUrls.get(nextIdx);
+            Bitmap nextBmp = decodedBitmaps.get(nextUrl);
+            if (nextBmp != null && !nextBmp.isRecycled()) {
+                neighborView.setImageBitmap(nextBmp);
+                neighborView.setVisibility(View.VISIBLE);
+            } else {
+                neighborView.setImageBitmap(null);
+                neighborView.setVisibility(View.GONE);
+                preloadSingleUrl(nextUrl, nextIdx);
+            }
+        }
+        if (neighborView.getVisibility() == View.VISIBLE) {
+            neighborView.setTranslationX(rawTotalX + dir * stride);
+        }
+    }
+
+    private void onHorizontalRelease(float rawTotalX, float vx) {
+        if (isAnimatingSwitch) return;
+        float density = activity.getResources().getDisplayMetrics().density;
+        float stride = getPageStride();
+        float thresh = Math.max(70f * density, stride * 0.22f);
+        int dir = 0;
+        if (Math.abs(rawTotalX) > thresh) {
+            dir = rawTotalX < 0 ? 1 : -1;
+        } else if (Math.abs(vx) > 850f) {
+            dir = vx < 0 ? 1 : -1;
+        }
+        int nextIdx = currentIndex + dir;
+        if (dir == 0 || imageUrls.size() <= 1 || nextIdx < 0 || nextIdx >= imageUrls.size()) {
+            snapBackHorizontal(stride);
+            return;
+        }
+        // 确保目标方向的相邻图已经就位
+        String nextUrl = imageUrls.get(nextIdx);
+        Bitmap nextBmp = decodedBitmaps.get(nextUrl);
+        if (nextBmp != null && !nextBmp.isRecycled() && activeNeighborDir != dir) {
+            activeNeighborDir = dir;
+            neighborView.setImageBitmap(nextBmp);
+            neighborView.setTranslationX(rawTotalX + dir * stride);
+            neighborView.setVisibility(View.VISIBLE);
+        }
+
+        isAnimatingSwitch = true;
+        final int finalDir = dir;
+        final int finalNext = nextIdx;
+        final boolean hasNeighbor = (neighborView.getVisibility() == View.VISIBLE
+                && nextBmp != null && !nextBmp.isRecycled());
+
+        imageView.animate()
+                .translationX(-finalDir * stride)
+                .setDuration(220)
+                .setInterpolator(smoothInterpolator)
+                .withEndAction(() -> {
+                    currentIndex = finalNext;
+                    updateCounter();
+                    rootLayout.setBackgroundColor(Color.BLACK);
+                    errorView.setVisibility(View.GONE);
+                    activeNeighborDir = 0;
+                    isAnimatingSwitch = false;
+
+                    String curUrl = getCurrentUrl();
+                    Bitmap ready = decodedBitmaps.get(curUrl);
+                    if (hasNeighbor && ready != null && !ready.isRecycled()) {
+                        requestToken++;
+                        decodedBitmap = ready;
+                        rawBytes = MEMORY_CACHE.get(curUrl);
+                        String cachedMime = MIME_CACHE.get(curUrl);
+                        if (!TextUtils.isEmpty(cachedMime)) {
+                            contentType = cachedMime;
+                        }
+                        loadingBar.setVisibility(View.GONE);
+                        imageView.setTranslationX(0f);
+                        imageView.setTranslationY(0f);
+                        imageView.setBitmap(ready);
+                        neighborView.animate().cancel();
+                        neighborView.setVisibility(View.GONE);
+                        neighborView.setImageBitmap(null);
+                        neighborView.setTranslationX(0f);
+                        pruneDecodedCache();
+                        preloadAdjacent();
+                    } else {
+                        neighborView.animate().cancel();
+                        neighborView.setVisibility(View.GONE);
+                        neighborView.setImageBitmap(null);
+                        neighborView.setTranslationX(0f);
+                        imageView.setTranslationX(finalDir * stride);
+                        imageView.setTranslationY(0f);
+                        fetchCurrentImage(finalDir);
+                    }
+                })
+                .start();
+
+        if (hasNeighbor) {
+            neighborView.animate()
+                    .translationX(0f)
+                    .setDuration(220)
+                    .setInterpolator(smoothInterpolator)
+                    .start();
+        }
+    }
+
+    private void snapBackHorizontal(float stride) {
+        final int prevDir = activeNeighborDir;
+        activeNeighborDir = 0;
+        isAnimatingSwitch = true;
+        imageView.animate()
+                .translationX(0f)
+                .translationY(0f)
+                .setDuration(190)
+                .setInterpolator(smoothInterpolator)
+                .withEndAction(() -> {
+                    isAnimatingSwitch = false;
+                    neighborView.setVisibility(View.GONE);
+                    neighborView.setImageBitmap(null);
+                    neighborView.setTranslationX(0f);
+                })
+                .start();
+        if (neighborView.getVisibility() == View.VISIBLE && prevDir != 0) {
+            neighborView.animate()
+                    .translationX(prevDir * stride)
+                    .setDuration(190)
+                    .setInterpolator(smoothInterpolator)
+                    .start();
+        }
+        updateDragFade(0f);
+    }
+
+    private void pruneDecodedCache() {
+        Set<String> keep = new HashSet<>();
+        for (int i = Math.max(0, currentIndex - 2); i <= Math.min(imageUrls.size() - 1, currentIndex + 2); i++) {
+            keep.add(imageUrls.get(i));
+        }
+        Iterator<Map.Entry<String, Bitmap>> it = decodedBitmaps.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Bitmap> e = it.next();
+            if (!keep.contains(e.getKey())) {
+                Bitmap b = e.getValue();
+                if (b != null && b != decodedBitmap && !b.isRecycled()) {
+                    b.recycle();
+                }
+                it.remove();
+            }
+        }
+    }
+
+    private void preloadAdjacent() {
+        if (imageUrls.size() <= 1 || dismissed) return;
+        int[] candidates = new int[]{currentIndex + 1, currentIndex - 1};
+        for (int idx : candidates) {
+            if (idx >= 0 && idx < imageUrls.size()) {
+                preloadSingleUrl(imageUrls.get(idx), idx);
+            }
+        }
+    }
+
+    private void preloadSingleUrl(String url, int idx) {
+        if (TextUtils.isEmpty(url) || dismissed) return;
+        Bitmap existing = decodedBitmaps.get(url);
+        if (existing != null && !existing.isRecycled()) return;
+        synchronized (prefetchingUrls) {
+            if (prefetchingUrls.contains(url)) return;
+            prefetchingUrls.add(url);
+        }
+        new Thread(() -> {
+            try {
+                byte[] data = MEMORY_CACHE.get(url);
+                if (data == null) {
+                    data = readDiskCache(url);
+                    if (data != null) {
+                        putMemoryCache(url, data);
+                    }
+                }
+                if (data == null) {
+                    data = downloadImageBytes(url, -1);
+                }
+                if (data == null || dismissed) return;
+                Bitmap bmp = decodeSampledBitmap(data);
+                if (bmp == null) return;
+                if (dismissed) {
+                    bmp.recycle();
+                    return;
+                }
+                mainHandler.post(() -> {
+                    if (dismissed) {
+                        bmp.recycle();
+                        return;
+                    }
+                    Bitmap old = decodedBitmaps.put(url, bmp);
+                    if (old != null && old != bmp && old != decodedBitmap && !old.isRecycled()) {
+                        old.recycle();
+                    }
+                    // 若用户此刻正拖向该方向，立即显示相邻图避免闪烁
+                    if (activeNeighborDir != 0 && currentIndex + activeNeighborDir == idx && !isAnimatingSwitch) {
+                        neighborView.setImageBitmap(bmp);
+                        neighborView.setTranslationX(imageView.getTranslationX() + activeNeighborDir * getPageStride());
+                        neighborView.setVisibility(View.VISIBLE);
+                    }
+                });
+            } catch (Throwable ignored) {
+            } finally {
+                synchronized (prefetchingUrls) {
+                    prefetchingUrls.remove(url);
+                }
+            }
+        }).start();
+    }
+
+    private byte[] downloadImageBytes(String targetUrl, int token) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(targetUrl);
+            conn = (HttpURLConnection) url.openConnection();
+            if (ignoreSsl && conn instanceof HttpsURLConnection) {
+                applyTrustAllSsl((HttpsURLConnection) conn);
+            }
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            String cookies = CookieManager.getInstance().getCookie(targetUrl);
+            if (!TextUtils.isEmpty(cookies)) {
+                conn.setRequestProperty("Cookie", cookies);
+            }
+            if (!TextUtils.isEmpty(userAgent)) {
+                conn.setRequestProperty("User-Agent", userAgent);
+            }
+            if (!TextUtils.isEmpty(referer)) {
+                conn.setRequestProperty("Referer", referer);
+            }
+            conn.connect();
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new RuntimeException("HTTP " + code);
+            }
+            String ct = conn.getContentType();
+            String mime = "image/webp";
+            if (!TextUtils.isEmpty(ct)) {
+                mime = ct.split(";")[0].trim().toLowerCase();
+            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            try (InputStream is = conn.getInputStream()) {
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    bos.write(buf, 0, n);
+                    if (dismissed || (token >= 0 && token != requestToken)) {
+                        return null;
+                    }
+                }
+            }
+            byte[] data = bos.toByteArray();
+            putMemoryCache(targetUrl, data);
+            MIME_CACHE.put(targetUrl, mime);
+            writeDiskCache(targetUrl, data);
+            if (token >= 0 && token == requestToken) {
+                contentType = mime;
+            }
+            return data;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private static Bitmap decodeSampledBitmap(byte[] data) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+
+        int maxDim = 4096;
+        int sample = 1;
+        while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+            sample *= 2;
+        }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
     }
 
     private void fetchCurrentImage() {
+        fetchCurrentImage(0);
+    }
+
+    private void fetchCurrentImage(int slideInDir) {
         final String targetUrl = getCurrentUrl();
         if (TextUtils.isEmpty(targetUrl)) return;
         final int token = ++requestToken;
 
         errorView.setVisibility(View.GONE);
+        Bitmap memBmp = decodedBitmaps.get(targetUrl);
+        if (memBmp != null && !memBmp.isRecycled()) {
+            decodedBitmap = memBmp;
+            rawBytes = MEMORY_CACHE.get(targetUrl);
+            String cachedMime = MIME_CACHE.get(targetUrl);
+            if (!TextUtils.isEmpty(cachedMime)) {
+                contentType = cachedMime;
+            }
+            loadingBar.setVisibility(View.GONE);
+            imageView.setBitmap(memBmp);
+            if (slideInDir != 0) {
+                imageView.setTranslationX(slideInDir * getPageStride());
+                imageView.animate().translationX(0f).setDuration(220)
+                        .setInterpolator(smoothInterpolator).start();
+            } else {
+                imageView.setTranslationX(0f);
+            }
+            preloadAdjacent();
+            return;
+        }
+
         imageView.setBitmap(null);
-        recycleCurrentBitmap();
+        decodedBitmap = null;
         rawBytes = null;
 
         byte[] memCached = MEMORY_CACHE.get(targetUrl);
@@ -342,103 +714,41 @@ public class ImageViewerDialog extends Dialog {
                 contentType = cachedMime;
             }
             loadingBar.setVisibility(View.GONE);
-            new Thread(() -> decodeAndShow(memCached, token)).start();
+            new Thread(() -> decodeAndShow(targetUrl, memCached, token, slideInDir)).start();
             return;
         }
 
         loadingBar.setVisibility(View.VISIBLE);
         new Thread(() -> {
-            byte[] diskCached = readDiskCache(targetUrl);
-            if (diskCached != null) {
-                putMemoryCache(targetUrl, diskCached);
-                String cachedMime = MIME_CACHE.get(targetUrl);
-                if (!TextUtils.isEmpty(cachedMime) && token == requestToken) {
-                    contentType = cachedMime;
-                }
-                decodeAndShow(diskCached, token);
-                return;
-            }
-            HttpURLConnection conn = null;
             try {
-                URL url = new URL(targetUrl);
-                conn = (HttpURLConnection) url.openConnection();
-                if (ignoreSsl && conn instanceof HttpsURLConnection) {
-                    applyTrustAllSsl((HttpsURLConnection) conn);
-                }
-                conn.setInstanceFollowRedirects(true);
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(20000);
-                String cookies = CookieManager.getInstance().getCookie(targetUrl);
-                if (!TextUtils.isEmpty(cookies)) {
-                    conn.setRequestProperty("Cookie", cookies);
-                }
-                if (!TextUtils.isEmpty(userAgent)) {
-                    conn.setRequestProperty("User-Agent", userAgent);
-                }
-                if (!TextUtils.isEmpty(referer)) {
-                    conn.setRequestProperty("Referer", referer);
-                }
-                conn.connect();
-                int code = conn.getResponseCode();
-                if (code < 200 || code >= 300) {
-                    throw new RuntimeException("HTTP " + code);
-                }
-                String ct = conn.getContentType();
-                String mime = "image/webp";
-                if (!TextUtils.isEmpty(ct)) {
-                    mime = ct.split(";")[0].trim().toLowerCase();
-                }
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                try (InputStream is = conn.getInputStream()) {
-                    int n;
-                    while ((n = is.read(buf)) != -1) {
-                        bos.write(buf, 0, n);
-                        if (dismissed || token != requestToken) {
-                            return;
-                        }
+                byte[] diskCached = readDiskCache(targetUrl);
+                if (diskCached != null) {
+                    putMemoryCache(targetUrl, diskCached);
+                    String cachedMime = MIME_CACHE.get(targetUrl);
+                    if (!TextUtils.isEmpty(cachedMime) && token == requestToken) {
+                        contentType = cachedMime;
                     }
+                    decodeAndShow(targetUrl, diskCached, token, slideInDir);
+                    return;
                 }
-                byte[] data = bos.toByteArray();
-                putMemoryCache(targetUrl, data);
-                MIME_CACHE.put(targetUrl, mime);
-                writeDiskCache(targetUrl, data);
-                if (token == requestToken) {
-                    contentType = mime;
-                }
-                decodeAndShow(data, token);
+                byte[] data = downloadImageBytes(targetUrl, token);
+                if (data == null) return;
+                decodeAndShow(targetUrl, data, token, slideInDir);
             } catch (Throwable e) {
                 mainHandler.post(() -> {
                     if (dismissed || token != requestToken) return;
                     loadingBar.setVisibility(View.GONE);
+                    imageView.setTranslationX(0f);
                     errorView.setText("图片加载失败：" + e.getMessage() + "\n点击此处可尝试直接下载");
                     errorView.setVisibility(View.VISIBLE);
                 });
-            } finally {
-                if (conn != null) {
-                    try {
-                        conn.disconnect();
-                    } catch (Throwable ignored) {
-                    }
-                }
             }
         }).start();
     }
 
-    private void decodeAndShow(byte[] data, int token) {
+    private void decodeAndShow(String targetUrl, byte[] data, int token, int slideInDir) {
         try {
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
-
-            int maxDim = 4096;
-            int sample = 1;
-            while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
-                sample *= 2;
-            }
-            BitmapFactory.Options opts = new BitmapFactory.Options();
-            opts.inSampleSize = sample;
-            Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+            Bitmap bmp = decodeSampledBitmap(data);
             if (bmp == null) {
                 throw new RuntimeException("无法解码图片");
             }
@@ -452,16 +762,29 @@ public class ImageViewerDialog extends Dialog {
                     return;
                 }
                 rawBytes = data;
-                recycleCurrentBitmap();
+                Bitmap old = decodedBitmaps.put(targetUrl, bmp);
+                if (old != null && old != bmp && !old.isRecycled()) {
+                    old.recycle();
+                }
                 decodedBitmap = bmp;
                 loadingBar.setVisibility(View.GONE);
                 errorView.setVisibility(View.GONE);
                 imageView.setBitmap(bmp);
+                if (slideInDir != 0) {
+                    imageView.setTranslationX(slideInDir * getPageStride());
+                    imageView.animate().translationX(0f).setDuration(220)
+                            .setInterpolator(smoothInterpolator).start();
+                } else {
+                    imageView.setTranslationX(0f);
+                }
+                pruneDecodedCache();
+                preloadAdjacent();
             });
         } catch (Throwable e) {
             mainHandler.post(() -> {
                 if (dismissed || token != requestToken) return;
                 loadingBar.setVisibility(View.GONE);
+                imageView.setTranslationX(0f);
                 errorView.setText("图片解码失败：" + e.getMessage() + "\n点击此处可尝试直接下载");
                 errorView.setVisibility(View.VISIBLE);
             });
@@ -792,10 +1115,18 @@ public class ImageViewerDialog extends Dialog {
         private boolean isDragging = false;
         private boolean multiTouchOccurred = false;
 
+        interface HorizontalDragCallback {
+            void onDrag(float totalX);
+        }
+
+        interface HorizontalReleaseCallback {
+            void onRelease(float totalX, float vx);
+        }
+
         private Runnable onSingleTap;
         private Runnable onLongPress;
-        private Runnable onSwipeNext;
-        private Runnable onSwipePrev;
+        private HorizontalDragCallback onHorizontalDrag;
+        private HorizontalReleaseCallback onHorizontalRelease;
         private FadeCallback onFade;
 
         ZoomableImageView(Context context) {
@@ -840,27 +1171,41 @@ public class ImageViewerDialog extends Dialog {
                 @Override
                 public boolean onDoubleTap(MotionEvent e) {
                     if (bitmap == null || bitmap.isRecycled()) return false;
-                    if (currentScale > minScale * 1.15f) {
-                        fitToCenter();
-                    } else {
-                        float target = Math.min(minScale * 2.5f, maxScale);
-                        float factor = target / currentScale;
-                        matrix.postScale(factor, factor, e.getX(), e.getY());
-                        currentScale = target;
+                    final float startScale = currentScale;
+                    final float targetScale = (currentScale > minScale * 1.15f)
+                            ? minScale : Math.min(minScale * 2.5f, maxScale);
+                    final float pivotX = e.getX();
+                    final float pivotY = e.getY();
+                    ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+                    va.setDuration(220);
+                    va.setInterpolator(new DecelerateInterpolator(1.8f));
+                    va.addUpdateListener(anim -> {
+                        if (bitmap == null || bitmap.isRecycled()) {
+                            anim.cancel();
+                            return;
+                        }
+                        float frac = (Float) anim.getAnimatedValue();
+                        float desired = startScale + (targetScale - startScale) * frac;
+                        float step = desired / currentScale;
+                        matrix.postScale(step, step, pivotX, pivotY);
+                        currentScale = desired;
                         fixTranslation();
                         setImageMatrix(matrix);
-                    }
+                    });
+                    va.start();
                     return true;
                 }
             });
         }
 
         void setCallbacks(Runnable onSingleTap, Runnable onLongPress,
-                          Runnable onSwipeNext, Runnable onSwipePrev, FadeCallback onFade) {
+                          HorizontalDragCallback onHorizontalDrag,
+                          HorizontalReleaseCallback onHorizontalRelease,
+                          FadeCallback onFade) {
             this.onSingleTap = onSingleTap;
             this.onLongPress = onLongPress;
-            this.onSwipeNext = onSwipeNext;
-            this.onSwipePrev = onSwipePrev;
+            this.onHorizontalDrag = onHorizontalDrag;
+            this.onHorizontalRelease = onHorizontalRelease;
             this.onFade = onFade;
         }
 
@@ -929,7 +1274,8 @@ public class ImageViewerDialog extends Dialog {
         }
 
         private void resetPositionSmooth() {
-            animate().translationX(0f).translationY(0f).setDuration(180).start();
+            animate().translationX(0f).translationY(0f).setDuration(190)
+                    .setInterpolator(new DecelerateInterpolator(1.8f)).start();
             if (onFade != null) onFade.onFade(0f);
         }
 
@@ -978,7 +1324,11 @@ public class ImageViewerDialog extends Dialog {
                                 swipeMode = Math.abs(totalX) >= Math.abs(totalY) ? 1 : 2;
                             }
                             if (swipeMode == 1) {
-                                setTranslationX(totalX);
+                                if (onHorizontalDrag != null) {
+                                    onHorizontalDrag.onDrag(totalX);
+                                } else {
+                                    setTranslationX(totalX);
+                                }
                             } else if (swipeMode == 2) {
                                 setTranslationY(totalY);
                                 if (onFade != null) {
@@ -1000,20 +1350,21 @@ public class ImageViewerDialog extends Dialog {
                     float vy = velocityTracker.getYVelocity();
 
                     if (!isZoomed && !multiTouchOccurred) {
-                        float hThresh = 75f * density;
                         float vThresh = 85f * density;
-                        if (swipeMode == 1 && (Math.abs(totalX) > hThresh || Math.abs(vx) > 900f)) {
-                            if (totalX < 0 || vx < -900f) {
-                                if (onSwipeNext != null) onSwipeNext.run();
+                        if (swipeMode == 1) {
+                            if (onHorizontalRelease != null) {
+                                onHorizontalRelease.onRelease(totalX, vx);
                             } else {
-                                if (onSwipePrev != null) onSwipePrev.run();
+                                resetPositionSmooth();
                             }
                         } else if (swipeMode == 2 && (Math.abs(totalY) > vThresh || Math.abs(vy) > 900f)) {
                             float targetY = totalY >= 0 ? getHeight() : -getHeight();
-                            animate().translationY(targetY).setDuration(160).withEndAction(() -> {
-                                if (onSingleTap != null) onSingleTap.run();
-                            }).start();
-                        } else {
+                            animate().translationY(targetY).setDuration(180)
+                                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+                                    .withEndAction(() -> {
+                                        if (onSingleTap != null) onSingleTap.run();
+                                    }).start();
+                        } else if (swipeMode == 2) {
                             resetPositionSmooth();
                         }
                     }
