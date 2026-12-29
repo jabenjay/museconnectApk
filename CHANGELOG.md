@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.11
+- **合并「实时连接」状态到群聊标题栏**：将原本独立占一行的 `.gc-stream-status`（`● 实时连接`）直接移入 `.gc-heading` 并排显示在「日常聊天」右侧，字号保持 `11px` 不变，移除多余边框和背景并再省出一整行聊天空间；同时将「日常聊天」标题字号从 `14px` 微缩至 `12.5px`，确保与状态及右侧按钮同排舒展不挤。
+
 ## 1.2.10
 - **修复编译错误**：`MainActivity.java` 缓存设置弹窗中的 `colorText()` / `colorSubText()` 修正为实际方法名 `colorTextPrimary()` / `colorTextSecondary()`。
 
