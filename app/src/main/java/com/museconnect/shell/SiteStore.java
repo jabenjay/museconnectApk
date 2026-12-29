@@ -12,10 +12,15 @@ import java.util.List;
 
 public class SiteStore {
 
+    public static final int THEME_SYSTEM = 0;
+    public static final int THEME_LIGHT = 1;
+    public static final int THEME_DARK = 2;
+
     private static final String PREFS_NAME = "museconnect_prefs";
     private static final String KEY_SITES = "sites_json";
     private static final String KEY_ACTIVE_SITE_ID = "active_site_id";
-    private static final String KEY_IMMERSIVE = "immersive_mode";
+    private static final String KEY_IMMERSIVE = "immersive_mode_v2";
+    private static final String KEY_THEME_MODE = "theme_mode";
     private static final String KEY_AUTO_HIDE_BAR = "auto_hide_top_bar";
     private static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
     private static final String KEY_APP_LOCK = "app_lock_enabled";
@@ -131,12 +136,32 @@ public class SiteStore {
         prefs.edit().putString(KEY_ACTIVE_SITE_ID, id != null ? id : "").apply();
     }
 
+    // 默认 false：不隐藏通知栏/状态栏
     public boolean isImmersive() {
-        return prefs.getBoolean(KEY_IMMERSIVE, true);
+        return prefs.getBoolean(KEY_IMMERSIVE, false);
     }
 
     public void setImmersive(boolean value) {
         prefs.edit().putBoolean(KEY_IMMERSIVE, value).apply();
+    }
+
+    public int getThemeMode() {
+        return prefs.getInt(KEY_THEME_MODE, THEME_SYSTEM);
+    }
+
+    public void setThemeMode(int mode) {
+        prefs.edit().putInt(KEY_THEME_MODE, mode).apply();
+    }
+
+    public String getThemeLabel() {
+        switch (getThemeMode()) {
+            case THEME_LIGHT:
+                return "浅色（白）";
+            case THEME_DARK:
+                return "深色（黑）";
+            default:
+                return "跟随系统";
+        }
     }
 
     public boolean isAutoHideTopBar() {

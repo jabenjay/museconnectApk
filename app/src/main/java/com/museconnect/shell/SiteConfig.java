@@ -51,7 +51,7 @@ public class SiteConfig {
     public boolean ignoreSsl = false;
     public String customCss = "";
     public boolean forceSelectText = false;
-    public String bgColor = "#0F1115";
+    public String bgColor = "";
     public List<Bookmark> bookmarks = new ArrayList<>();
 
     public String getActiveBaseUrl() {
@@ -116,7 +116,7 @@ public class SiteConfig {
         s.ignoreSsl = obj.optBoolean("ignoreSsl", false);
         s.customCss = obj.optString("customCss", "");
         s.forceSelectText = obj.optBoolean("forceSelectText", false);
-        s.bgColor = obj.optString("bgColor", "#0F1115");
+        s.bgColor = obj.optString("bgColor", "");
         JSONArray bmArr = obj.optJSONArray("bookmarks");
         if (bmArr != null) {
             for (int i = 0; i < bmArr.length(); i++) {
