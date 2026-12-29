@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0
+- **全站 100% Telegram Web A 风格重构**：已完整读取 `znc15/MuseConnect`（`console.css` / `chat.css` / `group-chat.css`）与 `Ajaxy/telegram-tt`（`DESIGN.md` / `Message.scss` / `_variables.scss` / `_composer-primitives.scss`）官方源码，按真实类名全面统一所有页面：
+  - **全局设计令牌覆盖**：映射 `--primary`（浅 `#3390EC` / 深 `#8774E1`）、`--selected`、`--ring`、`--border`、`--radius-xl: 14px`、`--radius-nested: 10px`，全站 13 个页面自动换肤为 Telegram 色系与圆角。
+  - **对话台（`chat.css`）完全 Telegram 化**：统一 `.conversation-header`（`40px` 单排）、`.chat-viewport` 点阵壁纸、`.chat-date` 半透明居中胶囊、`.chat-bubble` 左右圆角气泡（`15px/6px`，浅 `#FFFFFF/#E1FFC7`、深 `#212121/#766AC8`）、底部对齐头像、`.chat-composer` 悬浮胶囊输入条（`24px` 圆角、`48px` 高、`40px` 圆形发送按钮）。
+  - **侧栏抽屉与对话列表**（`.sidebar` / `.nav-drawer` / `.chat-drawer` / `.session-filter` / `.chat-tree`）：圆角胶囊搜索栏、高亮选中条目、紧凑 `36–38px` 行高。
+  - **业务页面与卡片**（`.page` / `.panel` / `.settings-card` / `.info-card` / `.gate-card` / `.action-button` / `.status-badge`）：统一浅/深色卡片、软阴影、圆角表单控件与药丸状态徽章。
+  - **顶栏精准融合**：直接匹配官方 `.topbar` / `.topbar-end` 类名，全站切换无闪烁。
+  - 完整保留 `v1.2.13` 系统设置无限闪烁修复、`v1.2.11` 实时连接右移、`v1.2.9` 极简图标、`v1.2.8` 滚动缓存上限与 `v1.2.6/1.2.7` 画廊查看器二级缓存。
+
+## 1.2.13
+- **修复进入「系统设置」后无限闪烁重载的严重 Bug**：此前自动登录脚本会无差别匹配任意 `input[type="password"]`，误把系统设置里 QQ OneBot v11 的 `Access Token` 当成管理员登录框并强行执行 `form.submit()`，导致页面不断刷新循环。现在严格限定仅在包含「管理员 Token」文案及「进入控制台」登录按钮的真实登录页才会触发自动登录，并彻底移除危险的 `input.form.submit()` 兜底。
+
 ## 1.2.12
 - **统一全部侧栏页面的字号与紧凑比例**：为 `总览`、`对话台`、`信息查询`、`审批管理`、`实时日志`、`主动推送`、`ACP/API 接入`、`系统设置`、`账号管理`、`网络代理` 等所有非群聊页面补充手机端全局比例规则（仅调整字号、间距、圆角与控件高度，完整保留原版语义配色）：
   - 标题与正文统一：`h1` `17px`、`h2` `14.5px`、`h3` `13.5px`、正文/标签 `13px`、辅助文字 `11px`、代码与表格 `11.5–12px`。
