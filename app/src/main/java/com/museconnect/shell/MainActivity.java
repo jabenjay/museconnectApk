@@ -239,6 +239,7 @@ public class MainActivity extends Activity {
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(dp(4), 0, dp(4), 0);
+        topBar.setVisibility(View.GONE);
         rootLayout.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(44)
@@ -292,6 +293,7 @@ public class MainActivity extends Activity {
         ));
 
         topBarDivider = new View(this);
+        topBarDivider.setVisibility(View.GONE);
         rootLayout.addView(topBarDivider, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Math.max(1, dp(1))
@@ -561,7 +563,7 @@ public class MainActivity extends Activity {
         webView.setHorizontalScrollBarEnabled(false);
 
         webView.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-            if (!store.isAutoHideTopBar()) return;
+            if (true) return; // 原生顶栏已永久移除
             int dy = scrollY - oldScrollY;
             if (dy > dp(14) && topBar.getVisibility() == View.VISIBLE) {
                 setTopBarVisible(false);
@@ -788,16 +790,14 @@ public class MainActivity extends Activity {
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
-        if (!store.isAutoHideTopBar()) {
-            setTopBarVisible(true);
-        }
+        setTopBarVisible(false);
     }
 
     private void setTopBarVisible(boolean visible) {
-        if (topBar == null || topBarDivider == null || revealBarStrip == null) return;
-        topBar.setVisibility(visible ? View.VISIBLE : View.GONE);
-        topBarDivider.setVisibility(visible ? View.VISIBLE : View.GONE);
-        revealBarStrip.setVisibility((visible || topBarFusedHidden) ? View.GONE : View.VISIBLE);
+        // 原生顶栏已永久隐藏/移除，始终保持 GONE
+        if (topBar != null) topBar.setVisibility(View.GONE);
+        if (topBarDivider != null) topBarDivider.setVisibility(View.GONE);
+        if (revealBarStrip != null) revealBarStrip.setVisibility(View.GONE);
     }
 
     private void startSplashPulse() {
@@ -1703,12 +1703,6 @@ public class MainActivity extends Activity {
                     "", store.isImmersive(), false, () -> {
                         store.setImmersive(!store.isImmersive());
                         applyImmersiveMode();
-                        rebuild[0].run();
-                    });
-            TgUi.addToggleRow(lookCard, dark, "⇵", TgUi.ICON_TEAL, "顶栏自动隐藏",
-                    "", store.isAutoHideTopBar(), false, () -> {
-                        store.setAutoHideTopBar(!store.isAutoHideTopBar());
-                        applyGlobalFlags();
                         rebuild[0].run();
                     });
             TgUi.addToggleRow(lookCard, dark, "☀", TgUi.ICON_ORANGE, "屏幕常亮",
