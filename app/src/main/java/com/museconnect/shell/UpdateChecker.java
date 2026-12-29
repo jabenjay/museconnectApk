@@ -37,39 +37,15 @@ public class UpdateChecker {
         final String currentVersion = getCurrentVersionName(activity);
 
         new Thread(() -> {
-            HttpURLConnection conn = null;
             try {
-                URL url = new URL("https://api.github.com/repos/" + DEFAULT_REPO + "/releases/latest");
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("GET");
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(10000);
-                conn.setRequestProperty("Accept", "application/vnd.github+json");
-                conn.setRequestProperty("User-Agent", "MuseConnectShell/" + currentVersion);
-
-                int code = conn.getResponseCode();
-                if (code == 404) {
+                JSONObject json = fetchLatestRelease(currentVersion);
+                if (json == null) {
                     if (manual) {
                         mainHandler.post(() -> toast(activity, "仓库暂未发布正式 Release（当前 v" + currentVersion + "）"));
                     }
                     return;
                 }
-                if (code < 200 || code >= 300) {
-                    if (manual) {
-                        mainHandler.post(() -> toast(activity, "检查更新失败：HTTP " + code));
-                    }
-                    return;
-                }
 
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
-                try (InputStream is = conn.getInputStream()) {
-                    int n;
-                    while ((n = is.read(buf)) != -1) {
-                        bos.write(buf, 0, n);
-                    }
-                }
-                JSONObject json = new JSONObject(bos.toString("UTF-8"));
                 String tagName = json.optString("tag_name", "").trim();
                 String latestClean = normalizeVersion(tagName);
                 String htmlUrl = json.optString("html_url", "");
@@ -137,10 +113,54 @@ public class UpdateChecker {
                 if (manual) {
                     mainHandler.post(() -> toast(activity, "检查更新失败：" + e.getMessage()));
                 }
-            } finally {
-                if (conn != null) conn.disconnect();
             }
         }).start();
+    }
+
+    private static JSONObject fetchLatestRelease(String currentVersion) throws Exception {
+        String latest = httpGet("https://api.github.com/repos/" + DEFAULT_REPO + "/releases/latest", currentVersion);
+        if (latest != null) {
+            return new JSONObject(latest);
+        }
+        String list = httpGet("https://api.github.com/repos/" + DEFAULT_REPO + "/releases?per_page=1", currentVersion);
+        if (list != null) {
+            JSONArray arr = new JSONArray(list);
+            if (arr.length() > 0) {
+                return arr.getJSONObject(0);
+            }
+        }
+        return null;
+    }
+
+    private static String httpGet(String urlStr, String currentVersion) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(10000);
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            conn.setRequestProperty("User-Agent", "MuseConnectShell/" + currentVersion);
+            int code = conn.getResponseCode();
+            if (code == 404) {
+                return null;
+            }
+            if (code < 200 || code >= 300) {
+                throw new RuntimeException("HTTP " + code);
+            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            try (InputStream is = conn.getInputStream()) {
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    bos.write(buf, 0, n);
+                }
+            }
+            return bos.toString("UTF-8");
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private static void downloadApk(Activity activity, String url, String filename) {

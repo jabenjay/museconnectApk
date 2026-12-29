@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.3
+- **按 MuseConnect 官方源码精准修复群聊顶栏单排布局**：定位到 `web/src/styles/group-chat.css` 中 `.gc-heading { flex: 1 1 220px }` 与 `.gc-header { flex-wrap: wrap }` 导致手机端强制换行。改为直接注入针对 `.gc-header` / `.gc-heading` / `.gc-head-actions` / `.gc-quick-mode` / `.gc-select` / `.gc-icon-button` 的精确 CSS，彻底移除猜测式 DOM 轮询脚本，零闪烁合并为单排并缩小 `16px` 移动端下拉框字号为 `13px`。
+
+## 1.1.2
+- **进一步强化紧凑群聊顶栏合并**：允许「实时连接」与双排头栏同处一个外层容器而不误跳过，高度回弹时自动重排，并输出 `[CompactHeader] OK/MISS` 诊断信息到调试日志便于精准定位。
+
+## 1.1.1
+- **固定应用签名**：生成专用 `app/release.jks`（有效期 10000 天），后续每次 CI 编译使用相同签名，支持直接覆盖安装升级（无需卸载重装）。
+- **修复 Release 自动发布与检查更新兜底**：`.github/workflows/build.yml` 固定在每次构建后发布非草稿 Latest Release 并挂载 `MuseConnect.apk`；`UpdateChecker` 在 `/releases/latest` 返回 404 时自动兜底查询 `/releases?per_page=1`。
+
 ## 1.1.0
 - **后台保活增强**：新增静默前台服务 `KeepAliveService`（`dataSync` + 局部 `WakeLock`，默认开启）、提升 WebView 渲染进程优先级为 `RENDERER_PRIORITY_IMPORTANT`、切后台不暂停 JS 定时器、双击返回改为 `moveTaskToBack(true)` 保留连接不销毁页面。
 - **系统保活设置入口**：`设置 → 后台保活` 新增「后台常驻保活」开关、「忽略电池优化」一键弹窗与「系统后台权限设置」快捷跳转（方便 ColorOS/一加等系统开启允许后台活动）。

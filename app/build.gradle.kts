@@ -10,8 +10,17 @@ android {
         applicationId = "com.museconnect.shell"
         minSdk = 24
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.1.0"
+        versionCode = 14
+        versionName = "1.1.3"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("release.jks")
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "MuseConnect2026"
+            keyAlias = System.getenv("KEY_ALIAS") ?: "museconnect"
+            keyPassword = System.getenv("KEY_PASSWORD") ?: "MuseConnect2026"
+        }
     }
 
     buildTypes {
@@ -22,9 +31,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
         debug {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
     }

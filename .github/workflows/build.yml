@@ -43,7 +43,7 @@ jobs:
           echo "tag=v$VER" >> "$GITHUB_OUTPUT"
           echo "Detected version: v$VER"
 
-      - name: Build minified Release APK
+      - name: Build fixed-signed minified Release APK
         run: gradle assembleRelease --no-daemon
 
       - name: Rename APK
@@ -52,7 +52,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk dist/MuseConnect.apk
           ls -lh dist/MuseConnect.apk
 
-      - name: Upload Release APK
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MuseConnect-release-apk
@@ -64,5 +64,8 @@ jobs:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: MuseConnect ${{ steps.ver.outputs.tag }}
           files: dist/MuseConnect.apk
-          generate_release_notes: true
+          draft: false
+          prerelease: false
           make_latest: "true"
+          fail_on_unmatched_files: true
+          generate_release_notes: true
