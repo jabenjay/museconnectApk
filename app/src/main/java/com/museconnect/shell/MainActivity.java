@@ -304,7 +304,20 @@ public class MainActivity extends Activity {
                 1f
         ));
 
-        webView = new WebView(this);
+        webView = new WebView(this) {
+            @Override
+            protected void onWindowVisibilityChanged(int visibility) {
+                if (visibility != View.VISIBLE
+                        && store != null
+                        && store.isKeepAliveEnabled()
+                        && !isFinishing()
+                        && !isDestroyed()) {
+                    super.onWindowVisibilityChanged(View.VISIBLE);
+                    return;
+                }
+                super.onWindowVisibilityChanged(visibility);
+            }
+        };
         webContainer.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -2571,6 +2584,20 @@ public class MainActivity extends Activity {
         if (webView != null) {
             webView.onResume();
             webView.resumeTimers();
+            webView.postDelayed(() -> {
+                if (webView == null || isFinishing() || isDestroyed()) return;
+                webView.evaluateJavascript(
+                        "(function(){try{"
+                                + "var s=document.querySelector('.gc-stream-status');"
+                                + "var t=s?(s.textContent||''):'';"
+                                + "if(/重连|断开|离线|reconnect|disconnect|offline/i.test(t)){"
+                                + "window.dispatchEvent(new Event('online'));"
+                                + "document.dispatchEvent(new Event('visibilitychange'));"
+                                + "}"
+                                + "}catch(e){}})();",
+                        null
+                );
+            }, 250);
         }
         maybePromptUnlock();
     }

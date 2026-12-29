@@ -461,15 +461,19 @@ public class ImageViewerDialog extends Dialog {
                             contentType = cachedMime;
                         }
                         loadingBar.setVisibility(View.GONE);
-                        imageView.setTranslationX(0f);
-                        imageView.setTranslationY(0f);
-                        imageView.setBitmap(ready);
                         neighborView.animate().cancel();
-                        neighborView.setVisibility(View.GONE);
-                        neighborView.setImageBitmap(null);
                         neighborView.setTranslationX(0f);
-                        pruneDecodedCache();
-                        preloadAdjacent();
+                        imageView.animate().cancel();
+                        imageView.setBitmap(ready);
+                        final int switchSeq = requestToken;
+                        imageView.postOnAnimation(() -> {
+                            if (dismissed || requestToken != switchSeq || activeNeighborDir != 0) return;
+                            neighborView.setVisibility(View.GONE);
+                            neighborView.setImageBitmap(null);
+                            neighborView.setTranslationX(0f);
+                            pruneDecodedCache();
+                            preloadAdjacent();
+                        });
                     } else {
                         neighborView.animate().cancel();
                         neighborView.setVisibility(View.GONE);
@@ -1211,11 +1215,21 @@ public class ImageViewerDialog extends Dialog {
 
         void setBitmap(Bitmap bmp) {
             this.bitmap = bmp;
-            setImageBitmap(bmp);
             setTranslationX(0f);
             setTranslationY(0f);
-            if (bmp != null) {
-                post(this::fitToCenter);
+            setScaleX(1f);
+            setScaleY(1f);
+            if (bmp != null && !bmp.isRecycled()) {
+                setImageBitmap(bmp);
+                if (getWidth() > 0 && getHeight() > 0) {
+                    fitToCenter();
+                } else {
+                    post(this::fitToCenter);
+                }
+            } else {
+                matrix.reset();
+                setImageMatrix(matrix);
+                setImageBitmap(null);
             }
         }
 

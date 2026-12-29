@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -18,6 +19,7 @@ public class KeepAliveService extends Service {
     private static final int NOTIFICATION_ID = 10086;
 
     private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
 
     public static void start(Context context) {
         try {
@@ -83,6 +85,18 @@ public class KeepAliveService extends Service {
             }
         } catch (Exception ignored) {
         }
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null && wifiLock == null) {
+                int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                wifiLock = wm.createWifiLock(mode, "museconnect:wifi_keepalive");
+                wifiLock.setReferenceCounted(false);
+                wifiLock.acquire();
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private void releaseWakeLock() {
@@ -93,6 +107,13 @@ public class KeepAliveService extends Service {
         } catch (Exception ignored) {
         }
         wakeLock = null;
+        try {
+            if (wifiLock != null && wifiLock.isHeld()) {
+                wifiLock.release();
+            }
+        } catch (Exception ignored) {
+        }
+        wifiLock = null;
     }
 
     private void ensureChannel() {

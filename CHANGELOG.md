@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.4.4 (2026-12-29)
+- 强化切换应用/后台期间的实时连接保活：
+  - 重写 `WebView.onWindowVisibilityChanged()`：开启后台保活且未退出页面时保持 Chromium 可见态，防止切后台后 JS 定时器、心跳与长连接（SSE / WebSocket）被系统挂起节流。
+  - 在 `KeepAliveService` 中新增 `WifiManager.WifiLock`（Android 10+ 使用 `WIFI_MODE_FULL_LOW_LATENCY`，旧版使用 `WIFI_MODE_FULL_HIGH_PERF`），与 `PARTIAL_WAKE_LOCK` 协同维持网络唤醒（并补充 `ACCESS_WIFI_STATE` 权限）。
+  - 切回前台 `250ms` 后自动检测连接状态：仅在页面显示「重连 / 断开 / 离线」时触发 `online` 与 `visibilitychange` 事件，加速恢复被系统冻结或运营商断开的套接字，不影响已正常保持的连接。
+
+## v1.4.3 (2026-12-29)
+- 修复图片查看器左右滑动切换完成瞬间闪一下/花屏的根因：
+  - 将 `ZoomableImageView.setBitmap()` 中异步 `post(this::fitToCenter)` 改为同步立即计算并应用 `Matrix`，消除新图沿用旧图缩放矩阵绘制的那 1 帧拉伸/花屏。
+  - 在 `neighborView` 与 `imageView` 交接时保留 `neighborView` 覆盖 1 帧（`postOnAnimation`），待 `imageView` 在渲染线程提交完整新帧后再隐藏清理 `neighborView`，实现零闪烁无缝衔接。
+
 ## v1.4.2 (2026-12-29)
 - 强制对话台与群聊输入框的暗纹占位文字仅允许单行显示（占位字号缩小至 `12.5px` + `nowrap` + 省略号），输入正文仍保持舒适的 `15px`。
 - 修复短消息气泡被上方时间/操作栏拉伸过长的问题：为 `.message-main`/`.gc-message-main` 设置 `align-items: flex-start / flex-end`，气泡设置 `width: fit-content`，使收发气泡完全随文字长短自适应包裹。
