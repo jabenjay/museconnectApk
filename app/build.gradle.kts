@@ -10,8 +10,8 @@ android {
         applicationId = "com.museconnect.shell"
         minSdk = 24
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.2.11"
+        versionCode = 28
+        versionName = "1.2.12"
     }
 
     signingConfigs {
