@@ -47,6 +47,14 @@ final class TgUi {
     static final int ICON_SLATE = Color.parseColor("#6B7280");
     static final int ICON_PINK = Color.parseColor("#EC4899");
 
+    private static int customAccentDark = 0;
+    private static int customAccentLight = 0;
+
+    static void setCustomAccent(int darkColor, int lightColor) {
+        customAccentDark = darkColor;
+        customAccentLight = lightColor;
+    }
+
     private TgUi() {}
 
     static int dp(Context ctx, int value) {
@@ -78,11 +86,14 @@ final class TgUi {
     }
 
     static int accent(boolean dark) {
+        if (dark && customAccentDark != 0) return customAccentDark;
+        if (!dark && customAccentLight != 0) return customAccentLight;
         return dark ? Color.parseColor("#8774E1") : Color.parseColor("#3390EC");
     }
 
     static int accentSoft(boolean dark) {
-        return dark ? Color.parseColor("#268774E1") : Color.parseColor("#1A3390EC");
+        int base = accent(dark);
+        return Color.argb(dark ? 0x26 : 0x1A, Color.red(base), Color.green(base), Color.blue(base));
     }
 
     static int danger(boolean dark) {
@@ -527,6 +538,89 @@ final class TgUi {
         int size = dp(ctx, 22);
         Drawable circle = selected
                 ? roundRect(accent(dark), size / 2f, Color.TRANSPARENT, 0)
+                : roundRect(Color.TRANSPARENT, size / 2f,
+                        dark ? Color.parseColor("#55555A") : Color.parseColor("#C7CBD1"), dp(ctx, 2));
+        check.setBackground(circle);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(size, size);
+        cLp.leftMargin = dp(ctx, 10);
+        row.addView(check, cLp);
+
+        card.addView(row);
+        if (!isLast) {
+            addInsetDivider(card, dark, false);
+        }
+    }
+
+
+    static void addColorRadioRow(LinearLayout card, boolean dark,
+                                 String title, final int swatchColor,
+                                 boolean selected, boolean isLast,
+                                 Runnable onClick) {
+        Context ctx = card.getContext();
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(ctx, 50));
+        row.setPadding(dp(ctx, 16), dp(ctx, 10), dp(ctx, 16), dp(ctx, 10));
+        row.setBackground(rippleBg(Color.TRANSPARENT, rippleColor(dark), dp(ctx, 12)));
+        row.setOnClickListener(v -> {
+            if (onClick != null) onClick.run();
+        });
+
+        // 左侧双色斜切圆形预览色块（与网页端调色板一致）
+        final int dotSize = dp(ctx, 22);
+        final int baseHalf = dark ? Color.parseColor("#2D2E32") : Color.parseColor("#E5E7EB");
+        final int ringColor = selected ? swatchColor : (dark ? Color.parseColor("#44464C") : Color.parseColor("#D1D5DB"));
+        View swatch = new View(ctx) {
+            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Path clipPath = new android.graphics.Path();
+            private final android.graphics.Path triPath = new android.graphics.Path();
+            @Override
+            protected void onDraw(android.graphics.Canvas c) {
+                float w = getWidth();
+                float h = getHeight();
+                float r = Math.min(w, h) / 2f;
+                c.save();
+                clipPath.reset();
+                clipPath.addCircle(w / 2f, h / 2f, r - 1f, android.graphics.Path.Direction.CW);
+                c.clipPath(clipPath);
+                p.setStyle(android.graphics.Paint.Style.FILL);
+                p.setColor(baseHalf);
+                c.drawRect(0, 0, w, h, p);
+                triPath.reset();
+                triPath.moveTo(0, 0);
+                triPath.lineTo(w, 0);
+                triPath.lineTo(0, h);
+                triPath.close();
+                p.setColor(swatchColor);
+                c.drawPath(triPath, p);
+                c.restore();
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setStrokeWidth(selected ? dp(ctx, 2) : Math.max(1f, dp(ctx, 1) * 0.75f));
+                p.setColor(ringColor);
+                c.drawCircle(w / 2f, h / 2f, r - p.getStrokeWidth() / 2f, p);
+            }
+        };
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(dotSize, dotSize);
+        sLp.rightMargin = dp(ctx, 12);
+        row.addView(swatch, sLp);
+
+        TextView main = new TextView(ctx);
+        main.setText(title);
+        main.setTextSize(15);
+        main.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        main.setTextColor(selected ? swatchColor : textPrimary(dark));
+        row.addView(main, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView check = new TextView(ctx);
+        check.setText(selected ? "✓" : "");
+        check.setTextSize(13);
+        check.setTypeface(null, Typeface.BOLD);
+        check.setGravity(Gravity.CENTER);
+        check.setTextColor(Color.WHITE);
+        int size = dp(ctx, 22);
+        Drawable circle = selected
+                ? roundRect(swatchColor, size / 2f, Color.TRANSPARENT, 0)
                 : roundRect(Color.TRANSPARENT, size / 2f,
                         dark ? Color.parseColor("#55555A") : Color.parseColor("#C7CBD1"), dp(ctx, 2));
         check.setBackground(circle);

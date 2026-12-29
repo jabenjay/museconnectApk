@@ -21,6 +21,7 @@ public class SiteStore {
     private static final String KEY_ACTIVE_SITE_ID = "active_site_id";
     private static final String KEY_IMMERSIVE = "immersive_mode_v2";
     private static final String KEY_THEME_MODE = "theme_mode";
+    private static final String KEY_WEB_THEME_COLOR = "web_theme_color";
     private static final String KEY_AUTO_HIDE_BAR = "auto_hide_top_bar";
     private static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
     private static final String KEY_APP_LOCK = "app_lock_enabled";
@@ -156,6 +157,14 @@ public class SiteStore {
 
     public void setThemeMode(int mode) {
         prefs.edit().putInt(KEY_THEME_MODE, mode).apply();
+    }
+
+    public String getWebThemeColor() {
+        return prefs.getString(KEY_WEB_THEME_COLOR, "青苔翠");
+    }
+
+    public void setWebThemeColor(String name) {
+        prefs.edit().putString(KEY_WEB_THEME_COLOR, name != null ? name : "青苔翠").apply();
     }
 
     public String getThemeLabel() {

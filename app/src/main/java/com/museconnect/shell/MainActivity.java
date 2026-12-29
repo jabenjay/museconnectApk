@@ -424,7 +424,60 @@ public class MainActivity extends Activity {
         setContentView(outer);
     }
 
+    private static final String[] WEB_THEME_NAMES = new String[]{
+            "青苔翠", "靛蓝深空", "极光紫鸢", "暖砂琥珀", "石墨极简", "绯霞玫瑰"
+    };
+    private static final String[] WEB_THEME_DARK_HEX = new String[]{
+            "#00A884", "#3B82F6", "#8774E1", "#F59E0B", "#9CA3AF", "#EC4899"
+    };
+    private static final String[] WEB_THEME_LIGHT_HEX = new String[]{
+            "#059669", "#2563EB", "#7C3AED", "#D97706", "#4B5563", "#DB2777"
+    };
+
+    private int getWebThemeIndex(String name) {
+        if (name != null) {
+            for (int i = 0; i < WEB_THEME_NAMES.length; i++) {
+                if (WEB_THEME_NAMES[i].equals(name)) return i;
+            }
+        }
+        return 0; // 默认青苔翠
+    }
+
+    private void syncThemeAccent() {
+        int idx = getWebThemeIndex(store.getWebThemeColor());
+        TgUi.setCustomAccent(
+                Color.parseColor(WEB_THEME_DARK_HEX[idx]),
+                Color.parseColor(WEB_THEME_LIGHT_HEX[idx])
+        );
+    }
+
+    private void applyWebAccentCss() {
+        if (webView == null) return;
+        boolean dark = isDarkTheme();
+        int idx = getWebThemeIndex(store.getWebThemeColor());
+        String hex = dark ? WEB_THEME_DARK_HEX[idx] : WEB_THEME_LIGHT_HEX[idx];
+        String css = ""
+                + ":root{--tg-accent:" + hex + "!important;--accent:" + hex + "!important;}"
+                + ".chat-message-own .chat-bubble,.gc-message-own .gc-bubble,.message-own .bubble{"
+                + "background:" + hex + "!important;color:#FFFFFF!important;}"
+                + ".chat-message-own .chat-bubble a,.gc-message-own .gc-bubble a{color:#FFFFFF!important;text-decoration:underline!important;}"
+                + ".gc-send-button,.chat-send-button,.chat-composer button[type=submit],.gc-composer-box button[type=submit]{"
+                + "background:" + hex + "!important;color:#FFFFFF!important;}"
+                + ".gc-composer-box:focus-within,.chat-composer:focus-within{border-color:" + hex + "!important;}";
+        String esc = css.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "");
+        webView.evaluateJavascript(
+                "(function(){try{"
+                        + "var id='__muse_accent_override';"
+                        + "var el=document.getElementById(id);"
+                        + "if(!el){el=document.createElement('style');el.id=id;(document.head||document.documentElement).appendChild(el);}"
+                        + "el.textContent='" + esc + "';"
+                        + "}catch(e){}})();",
+                null
+        );
+    }
+
     private void applyTheme() {
+        syncThemeAccent();
         boolean dark = isDarkTheme();
         int surface = colorSurface();
         int bg = colorBackground();
@@ -471,6 +524,7 @@ public class MainActivity extends Activity {
             }
             decor.setSystemUiVisibility(flags);
         }
+        applyWebAccentCss();
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -1304,7 +1358,7 @@ public class MainActivity extends Activity {
                 + "window.__museSyncButtons=syncButtons;"
                 + "function __museProbeStyle(on){"
                 + "  var id='__muse_hide_probe'; var el=document.getElementById(id);"
-                + "  if(on){ if(!el){ el=document.createElement('style'); el.id=id; el.textContent='.menu-surface,[role=menu],[role=listbox],[data-radix-popper-content-wrapper],.select-content{opacity:0!important;pointer-events:none!important;transition:none!important;}'; (document.head||document.documentElement).appendChild(el); } }"
+                + "  if(on){ if(!el){ el=document.createElement('style'); el.id=id; el.textContent='.menu-surface,[role=menu],[role=listbox],[role=dialog],[data-radix-popper-content-wrapper],.select-content,.theme-popover,.palette-popover,.theme-menu,[class*=popover],[class*=palette]{opacity:0!important;visibility:hidden!important;pointer-events:none!important;transition:none!important;}'; (document.head||document.documentElement).appendChild(el); } }"
                 + "  else { if(el && el.parentNode){ el.parentNode.removeChild(el); } }"
                 + "}"
                 + "function __museCollectMenuItems(){"
@@ -1343,18 +1397,23 @@ public class MainActivity extends Activity {
                 + "  __museProbeStyle(true);"
                 + "  try{ btn.click(); }catch(e){}"
                 + "  setTimeout(function(){"
-                + "    var nodes=document.querySelectorAll('[role=menuitem],[role=menuitemradio],[role=option],.menu-surface button,[data-radix-popper-content-wrapper] button,.select-content button,.select-item');"
+                + "    var nodes=document.querySelectorAll('button,[role=button],[role=menuitem],[role=menuitemradio],[role=option],[role=radio],.select-item');"
                 + "    for(var i=0;i<nodes.length;i++){"
                 + "      var n=nodes[i];"
+                + "      if(!n || n===btn || n.id==='muse-native-menu-btn' || n.id==='muse-native-site-btn') continue;"
                 + "      var txt=(n.textContent||'').replace(/\\s+/g,' ').trim();"
                 + "      if(txt===targetLabel){ try{ n.click(); }catch(e){} break; }"
                 + "    }"
+                + "    try{ document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true})); }catch(e){}"
+                + "    try{ if(btn && btn.getAttribute('aria-expanded')==='true') btn.click(); }catch(e){}"
                 + "    setTimeout(function(){"
+                + "      try{ if(btn && btn.getAttribute('aria-expanded')==='true') btn.click(); }catch(e){}"
+                + "      try{ document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})); document.body.click(); }catch(e){}"
                 + "      __museProbeStyle(false);"
                 + "      var isDark=document.documentElement.classList.contains('dark') || (document.body && document.body.classList.contains('dark')) || document.documentElement.getAttribute('data-theme')==='dark';"
                 + "      if(window.MuseShell) window.MuseShell.onWebThemeApplied(targetLabel, !!isDark);"
                 + "    },100);"
-                + "  },90);"
+                + "  },70);"
                 + "};"
                 + "syncButtons();"
                 + "if(!window.__museFuseObserver){"
@@ -1635,11 +1694,9 @@ public class MainActivity extends Activity {
 
             TgUi.addSectionLabel(sheet.content, dark, "外观与显示");
             LinearLayout lookCard = TgUi.createCard(this, dark);
-            String themeSub = !TextUtils.isEmpty(lastWebThemeLabel)
-                    ? lastWebThemeLabel : store.getThemeLabel();
+            String themeSub = store.getThemeLabel() + " · " + store.getWebThemeColor();
             TgUi.addActionRow(lookCard, dark, "◑", TgUi.ICON_PURPLE, "主题",
                     themeSub, false, true, false, () -> {
-                        sheet.dismiss();
                         showThemePickerDialog();
                     });
             TgUi.addToggleRow(lookCard, dark, "⛶", TgUi.ICON_BLUE, "隐藏通知栏",
@@ -1873,56 +1930,67 @@ public class MainActivity extends Activity {
     }
 
     private void showThemePickerDialog() {
-        if (webView != null) {
-            webView.evaluateJavascript(
-                    "if(window.__museReadPaletteOptions){window.__museReadPaletteOptions();}else if(window.MuseShell){window.MuseShell.onWebPaletteOptions('[]');}",
-                    null
-            );
-        } else {
-            showWebThemePickerSheet(new ArrayList<>(), new ArrayList<>());
-        }
+        final TgUi.Sheet[] sheetRef = new TgUi.Sheet[1];
+        final Runnable[] rebuild = new Runnable[1];
+        boolean initDark = isDarkTheme();
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, initDark, "主题与配色", true);
+        sheetRef[0] = sheet;
+
+        rebuild[0] = () -> {
+            boolean dark = isDarkTheme();
+            sheet.content.removeAllViews();
+
+            TgUi.addSectionLabel(sheet.content, dark, "外观模式");
+            LinearLayout modeCard = TgUi.createCard(this, dark);
+            String[] modeLabels = new String[]{"跟随系统", "亮色", "深色"};
+            String[] webModeLabels = new String[]{"跟随系统", "亮色", "深色"};
+            int[] modeVals = new int[]{SiteStore.THEME_SYSTEM, SiteStore.THEME_LIGHT, SiteStore.THEME_DARK};
+            int curMode = store.getThemeMode();
+            for (int i = 0; i < modeLabels.length; i++) {
+                final int mode = modeVals[i];
+                final String webLbl = webModeLabels[i];
+                TgUi.addRadioRow(modeCard, dark, modeLabels[i], "", curMode == mode, i == modeLabels.length - 1, () -> {
+                    store.setThemeMode(mode);
+                    applyTheme();
+                    applyImmersiveMode();
+                    if (webView != null) {
+                        String esc = webLbl.replace("\\", "\\\\").replace("'", "\\'");
+                        webView.evaluateJavascript("window.__museSelectPaletteOption&&window.__museSelectPaletteOption('" + esc + "');", null);
+                    }
+                    sheet.dismiss();
+                    showThemePickerDialog();
+                });
+            }
+            sheet.content.addView(modeCard);
+
+            TgUi.addSectionLabel(sheet.content, dark, "配色主题");
+            LinearLayout colorCard = TgUi.createCard(this, dark);
+            String curColor = store.getWebThemeColor();
+            for (int i = 0; i < WEB_THEME_NAMES.length; i++) {
+                final String name = WEB_THEME_NAMES[i];
+                final int swatch = Color.parseColor(dark ? WEB_THEME_DARK_HEX[i] : WEB_THEME_LIGHT_HEX[i]);
+                boolean active = name.equals(curColor);
+                TgUi.addColorRadioRow(colorCard, dark, name, swatch, active, i == WEB_THEME_NAMES.length - 1, () -> {
+                    store.setWebThemeColor(name);
+                    lastWebThemeLabel = name;
+                    applyTheme();
+                    applyImmersiveMode();
+                    if (webView != null) {
+                        String esc = name.replace("\\", "\\\\").replace("'", "\\'");
+                        webView.evaluateJavascript("window.__museSelectPaletteOption&&window.__museSelectPaletteOption('" + esc + "');", null);
+                    }
+                    rebuild[0].run();
+                });
+            }
+            sheet.content.addView(colorCard);
+        };
+        rebuild[0].run();
+        sheet.show();
     }
 
     private void showWebThemePickerSheet(List<String> webLabels, List<Boolean> webActives) {
-        boolean dark = isDarkTheme();
-        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "主题与配色", true);
-
-        if (!webLabels.isEmpty()) {
-            TgUi.addSectionLabel(sheet.content, dark, "调色板");
-            LinearLayout palCard = TgUi.createCard(this, dark);
-            for (int i = 0; i < webLabels.size(); i++) {
-                final String lbl = webLabels.get(i);
-                boolean active = webActives.get(i)
-                        || (!TextUtils.isEmpty(lastWebThemeLabel) && lastWebThemeLabel.equals(lbl));
-                TgUi.addRadioRow(palCard, dark, lbl, "", active, i == webLabels.size() - 1, () -> {
-                    lastWebThemeLabel = lbl;
-                    sheet.dismiss();
-                    if (webView != null) {
-                        String esc = lbl.replace("\\", "\\\\").replace("'", "\\'");
-                        webView.evaluateJavascript("window.__museSelectPaletteOption&&window.__museSelectPaletteOption('" + esc + "');", null);
-                    }
-                    Toast.makeText(this, "已切换为：" + lbl, Toast.LENGTH_SHORT).show();
-                });
-            }
-            sheet.content.addView(palCard);
-        } else {
-            String[] labels = new String[]{"跟随系统", "浅色", "深色"};
-            int checked = store.getThemeMode();
-            LinearLayout card = TgUi.createCard(this, dark);
-            for (int i = 0; i < labels.length; i++) {
-                final int mode = i;
-                TgUi.addRadioRow(card, dark, labels[i], "", checked == i, i == labels.length - 1, () -> {
-                    store.setThemeMode(mode);
-                    lastWebThemeLabel = "";
-                    applyTheme();
-                    applyImmersiveMode();
-                    sheet.dismiss();
-                    Toast.makeText(this, "已切换为：" + labels[mode], Toast.LENGTH_SHORT).show();
-                });
-            }
-            sheet.content.addView(card);
-        }
-        sheet.show();
+        // 已内置原生列表，直接打开，不再弹出网页端悬浮选择框
+        showThemePickerDialog();
     }
 
     private void syncKeepAliveService() {
