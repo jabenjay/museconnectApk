@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+- **按 Telegram Web A 官方源码 1:1 令牌重构手机端群聊布局**（基于 `Ajaxy/telegram-tt` 的 `DESIGN.md` / `Message.scss` / `_variables.scss` / `_composer-primitives.scss` 与 `znc15/MuseConnect` 官方 `group-chat.css` 类名，可在设置中通过「Telegram 风格聊天布局」一键开关）：
+  - **顶部单排导航栏**：精确 `--middle-header-height: 48px`、`gap: 8px`，模式下拉框改为圆角胶囊样式，设置按钮改为圆形图标。
+  - **官方色板与气泡参数**：浅色 `#FFFFFF` / `#E1FFC7` 气泡 + `#3390EC` 主色；深色 `#0F0F0F` 画布、`#212121` / `#766AC8` 气泡 + `#8774E1` 主色；圆角 `15px` / 邻接角 `6px`、内边距 `5px 8px 6px`、阴影 `0 1px 2px`（浅 `#72727240` / 深 `#1010109c`）。
+  - **居中日期与状态胶囊**：日期分隔与系统消息改为 `--action-message-bg` 半透明胶囊（浅 `rgba(0,0,0,0.25)` / 深 `rgba(0,0,0,0.50)`）。
+  - **悬浮胶囊输入框**：精确 `--composer-pill-radius: 24px`、`min-height: 48px`、`padding: 4px`、`40px` 圆形发送按钮，并隐藏桌面端「Enter 发送，Shift + Enter 换行」提示。
+
+## 1.1.4
+- **精简顶部栏图标**：移除左上角「‹ 返回」按钮（保持中间站点名称居中对称留白）；右上角「菜单 ≡」去掉文字，替换为更清晰、稍大的圆角三横杠矢量图标（`ic_menu_bars.xml`，随深浅主题自动着色）。
+
 ## 1.1.3
 - **按 MuseConnect 官方源码精准修复群聊顶栏单排布局**：定位到 `web/src/styles/group-chat.css` 中 `.gc-heading { flex: 1 1 220px }` 与 `.gc-header { flex-wrap: wrap }` 导致手机端强制换行。改为直接注入针对 `.gc-header` / `.gc-heading` / `.gc-head-actions` / `.gc-quick-mode` / `.gc-select` / `.gc-icon-button` 的精确 CSS，彻底移除猜测式 DOM 轮询脚本，零闪烁合并为单排并缩小 `16px` 移动端下拉框字号为 `13px`。
 

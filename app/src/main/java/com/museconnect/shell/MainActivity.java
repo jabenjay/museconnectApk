@@ -58,6 +58,7 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -87,10 +88,9 @@ public class MainActivity extends Activity {
     private LinearLayout rootLayout;
     private LinearLayout topBar;
     private View topBarDivider;
-    private TextView backBtnView;
     private TextView siteTitleView;
     private TextView netBadgeView;
-    private TextView menuBtnView;
+    private ImageView menuBtnView;
     private WebView webView;
     private ProgressBar progressBar;
     private View revealBarStrip;
@@ -218,7 +218,7 @@ public class MainActivity extends Activity {
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
 
-        // 精简顶栏：左侧返回（长按看历史）、中间站点切换、右侧菜单
+        // 精简顶栏：左侧对称留白、中间站点切换、右侧三横杠菜单图标
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -228,25 +228,9 @@ public class MainActivity extends Activity {
                 dp(44)
         ));
 
-        backBtnView = new TextView(this);
-        backBtnView.setText("‹ 返回");
-        backBtnView.setTextSize(15);
-        backBtnView.setSingleLine(true);
-        backBtnView.setGravity(Gravity.CENTER);
-        backBtnView.setPadding(dp(12), dp(8), dp(10), dp(8));
-        backBtnView.setOnClickListener(v -> {
-            if (webView != null && webView.canGoBack()) {
-                webView.goBack();
-            } else {
-                Toast.makeText(this, "已经是第一页了", Toast.LENGTH_SHORT).show();
-            }
-        });
-        backBtnView.setOnLongClickListener(v -> {
-            showHistoryDialog();
-            return true;
-        });
-        topBar.addView(backBtnView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+        View leftSpacer = new View(this);
+        topBar.addView(leftSpacer, new LinearLayout.LayoutParams(
+                dp(44),
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
@@ -280,15 +264,14 @@ public class MainActivity extends Activity {
         badgeLp.leftMargin = dp(4);
         centerBtn.addView(netBadgeView, badgeLp);
 
-        menuBtnView = new TextView(this);
-        menuBtnView.setText("菜单 ≡");
-        menuBtnView.setTextSize(14);
-        menuBtnView.setSingleLine(true);
-        menuBtnView.setGravity(Gravity.CENTER);
-        menuBtnView.setPadding(dp(10), dp(8), dp(12), dp(8));
+        menuBtnView = new ImageView(this);
+        menuBtnView.setImageResource(R.drawable.ic_menu_bars);
+        menuBtnView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        menuBtnView.setPadding(dp(9), dp(9), dp(9), dp(9));
+        menuBtnView.setContentDescription("菜单");
         menuBtnView.setOnClickListener(v -> showMenuDialog());
         topBar.addView(menuBtnView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(44),
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
@@ -356,9 +339,8 @@ public class MainActivity extends Activity {
 
         if (topBar != null) topBar.setBackgroundColor(surface);
         if (topBarDivider != null) topBarDivider.setBackgroundColor(colorDivider());
-        if (backBtnView != null) backBtnView.setTextColor(text);
         if (siteTitleView != null) siteTitleView.setTextColor(text);
-        if (menuBtnView != null) menuBtnView.setTextColor(text);
+        if (menuBtnView != null) menuBtnView.setColorFilter(text);
         if (netBadgeView != null) netBadgeView.setTextColor(accent);
 
         int webBg = bg;
@@ -680,29 +662,155 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 针对 MuseConnect 手机端群聊页（基于官方 web/src/styles/group-chat.css 类名）：
-     * 原版 .gc-heading 使用 flex: 1 1 220px 且 .gc-header 允许 flex-wrap: wrap，
-     * 导致手机端必然把模式下拉框（.gc-quick-mode）与设置图标按钮（.gc-icon-button）折到第二排。
-     * 这里直接注入精准 CSS，零闪烁、无需轮询或猜 DOM，强制合并为紧凑单排。
+     * 基于 MuseConnect 官方类名（web/src/styles/group-chat.css）与
+     * Telegram Web A 官方设计令牌（Ajaxy/telegram-tt DESIGN.md / Message.scss / _variables.scss / _composer-primitives.scss）
+     * 注入高还原度 Telegram 风格手机端聊天布局。
      */
     private void injectCompactChatHeader(WebView view) {
-        String css = "@media (max-width: 900px) {"
-                + ".gc-header{flex-wrap:nowrap!important;gap:6px!important;min-height:44px!important;padding:4px 10px!important;}"
-                + ".gc-heading{flex:1 1 0px!important;min-width:0!important;flex-wrap:nowrap!important;gap:4px!important;}"
-                + ".gc-heading h1{font-size:14px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}"
+        String css = ""
+                + "@media (max-width: 900px) {"
+                + ":root{"
+                + "--tg-wall:#e6ece6;"
+                + "--tg-wall-dot:rgba(74,142,58,0.12);"
+                + "--tg-bar:#FFFFFF;"
+                + "--tg-border:#DADCE0;"
+                + "--tg-border-input:#DADCE0;"
+                + "--tg-bubble-in:#FFFFFF;"
+                + "--tg-bubble-in-fg:#000000;"
+                + "--tg-bubble-out:#E1FFC7;"
+                + "--tg-bubble-out-fg:#000000;"
+                + "--tg-meta:#707579;"
+                + "--tg-meta-own:rgba(63,140,0,0.8);"
+                + "--tg-pill:rgba(0,0,0,0.25);"
+                + "--tg-pill-fg:#FFFFFF;"
+                + "--tg-composer-bg:#FFFFFF;"
+                + "--tg-accent:#3390EC;"
+                + "--tg-shadow:0 1px 2px rgba(114,114,114,0.25);"
+                + "}"
+                + "html.dark,body.dark,[data-theme='dark'],[data-mode='dark']{"
+                + "--tg-wall:#0F0F0F;"
+                + "--tg-wall-dot:rgba(72,87,97,0.22);"
+                + "--tg-bar:#212121;"
+                + "--tg-border:#303030;"
+                + "--tg-border-input:#5B5B5A;"
+                + "--tg-bubble-in:#212121;"
+                + "--tg-bubble-in-fg:#FFFFFF;"
+                + "--tg-bubble-out:#766AC8;"
+                + "--tg-bubble-out-fg:#FFFFFF;"
+                + "--tg-meta:#AAAAAA;"
+                + "--tg-meta-own:rgba(255,255,255,0.65);"
+                + "--tg-pill:rgba(0,0,0,0.50);"
+                + "--tg-pill-fg:#FFFFFF;"
+                + "--tg-composer-bg:#212121;"
+                + "--tg-accent:#8774E1;"
+                + "--tg-shadow:0 1px 2px rgba(16,16,16,0.61);"
+                + "}"
+                /* 1. 顶部栏：Telegram --middle-header-height: 48px / gap: 8px 单排布局 */
+                + ".gc-header{"
+                + "flex-wrap:nowrap!important;gap:8px!important;min-height:48px!important;height:48px!important;"
+                + "padding:0 10px!important;background:var(--tg-bar)!important;"
+                + "border-bottom:0.5px solid var(--tg-border)!important;"
+                + "}"
+                + ".gc-heading{flex:1 1 0px!important;min-width:0!important;flex-wrap:nowrap!important;gap:6px!important;}"
+                + ".gc-heading h1{font-size:16px!important;font-weight:700!important;color:var(--tg-bubble-in-fg)!important;"
+                + "overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}"
                 + ".gc-member-chips{display:none!important;}"
                 + ".gc-head-actions{flex:0 0 auto!important;flex-wrap:nowrap!important;gap:4px!important;}"
                 + ".gc-quick-mode>span{display:none!important;}"
-                + ".gc-quick-mode .gc-select{width:auto!important;max-width:112px!important;min-height:30px!important;height:30px!important;padding:2px 6px!important;font-size:13px!important;line-height:1.2!important;}"
-                + ".gc-icon-button,.gc-mobile-groups{width:30px!important;height:30px!important;flex:0 0 auto!important;}"
-                + ".gc-stop-button{min-height:30px!important;height:30px!important;padding-inline:6px!important;font-size:12px!important;}"
-                + ".gc-stream-status{padding:3px 10px!important;font-size:12px!important;}"
+                + ".gc-quick-mode .gc-select{"
+                + "width:auto!important;max-width:110px!important;min-height:28px!important;height:28px!important;"
+                + "padding:2px 8px!important;font-size:12px!important;line-height:1.2!important;"
+                + "border-radius:999px!important;border:0.5px solid var(--tg-border)!important;"
+                + "background:var(--tg-composer-bg)!important;color:var(--tg-bubble-in-fg)!important;"
+                + "}"
+                + ".gc-icon-button,.gc-mobile-groups{width:32px!important;height:32px!important;flex:0 0 auto!important;border-radius:999px!important;color:var(--tg-meta)!important;}"
+                + ".gc-stop-button{min-height:28px!important;height:28px!important;padding-inline:8px!important;font-size:12px!important;border-radius:999px!important;}"
+                /* 2. 实时连接状态条：超薄居中状态指示 */
+                + ".gc-stream-status{"
+                + "justify-content:center!important;padding:2px 10px!important;font-size:11px!important;"
+                + "line-height:1.2!important;background:var(--tg-bar)!important;border-bottom:0.5px solid var(--tg-border)!important;"
+                + "color:var(--tg-meta)!important;"
+                + "}"
+                + ".gc-stream-dot{width:5px!important;height:5px!important;}"
+                /* 3. 聊天背景壁纸 + 时间线 */
+                + ".gc-viewport{"
+                + "background-color:var(--tg-wall)!important;"
+                + "background-image:radial-gradient(var(--tg-wall-dot) 1px,transparent 1px)!important;"
+                + "background-size:20px 20px!important;"
+                + "}"
+                + ".gc-timeline{gap:6px!important;padding:10px 8px 12px!important;}"
+                + ".gc-message-entry{gap:6px!important;}"
+                /* 4. 日期与系统消息：Telegram --action-message-bg 半透明胶囊 */
+                + ".gc-date{"
+                + "align-self:center!important;justify-content:center!important;gap:0!important;margin:4px 0!important;"
+                + "padding:2px 10px!important;border-radius:999px!important;font-size:11px!important;font-weight:600!important;"
+                + "background:var(--tg-pill)!important;color:var(--tg-pill-fg)!important;"
+                + "}"
+                + ".gc-date::before,.gc-date::after{display:none!important;}"
+                + ".gc-system span{"
+                + "padding:2px 10px!important;border-radius:999px!important;font-size:11px!important;"
+                + "background:var(--tg-pill)!important;color:var(--tg-pill-fg)!important;"
+                + "}"
+                /* 5. 消息气泡：Telegram Web A 精确参数 (15px/6px 圆角, 5px 8px 6px 内边距, 阴影) */
+                + ".gc-message{align-items:flex-end!important;gap:6px!important;}"
+                + ".gc-message-main{max-width:86%!important;}"
+                + ".gc-message-own .gc-message-main{max-width:88%!important;}"
+                + ".gc-message-meta{gap:2px 6px!important;margin-bottom:2px!important;padding-inline:2px!important;font-size:11px!important;color:var(--tg-meta)!important;}"
+                + ".gc-message-own .gc-message-meta{color:var(--tg-meta-own)!important;}"
+                + ".gc-message-actions{gap:0!important;}"
+                + ".gc-message-actions button{width:24px!important;height:24px!important;border-radius:999px!important;opacity:0.72!important;}"
+                + ".gc-bubble{"
+                + "padding:5px 8px 6px!important;line-height:1.45!important;border:0!important;"
+                + "border-radius:15px 15px 15px 6px!important;"
+                + "background:var(--tg-bubble-in)!important;color:var(--tg-bubble-in-fg)!important;"
+                + "box-shadow:var(--tg-shadow)!important;"
+                + "}"
+                + ".gc-message-own .gc-bubble{"
+                + "border:0!important;"
+                + "border-radius:15px 15px 6px 15px!important;"
+                + "background:var(--tg-bubble-out)!important;color:var(--tg-bubble-out-fg)!important;"
+                + "box-shadow:var(--tg-shadow)!important;"
+                + "}"
+                + ".gc-message-im .gc-bubble{"
+                + "border:0!important;background:var(--tg-bubble-in)!important;color:var(--tg-bubble-in-fg)!important;"
+                + "box-shadow:var(--tg-shadow)!important;"
+                + "}"
+                + ".gc-markdown{font-size:14.5px!important;}"
+                + ".gc-markdown>*+*{margin-top:4px!important;}"
+                + ".gc-markdown pre{border-radius:10px!important;}"
+                /* 6. 底部输入框：Telegram Web A (--composer-pill-radius:24px, --composer-height:48px, --composer-main-button:40px) */
+                + ".gc-composer{"
+                + "padding:6px 8px max(8px,env(safe-area-inset-bottom))!important;"
+                + "background:var(--tg-wall)!important;border-top:0!important;"
+                + "}"
+                + ".gc-composer-box{"
+                + "align-items:flex-end!important;gap:4px!important;min-height:48px!important;"
+                + "padding:4px 4px 4px 8px!important;border-radius:24px!important;"
+                + "border:0.5px solid var(--tg-border-input)!important;"
+                + "background:var(--tg-composer-bg)!important;box-shadow:var(--tg-shadow)!important;"
+                + "}"
+                + ".gc-composer-box:focus-within{border-color:var(--tg-accent)!important;box-shadow:0 0 0 1px var(--tg-accent),var(--tg-shadow)!important;}"
+                + ".gc-composer-input{"
+                + "padding:7px 4px!important;font-size:15px!important;line-height:1.4!important;max-height:120px!important;"
+                + "color:var(--tg-bubble-in-fg)!important;"
+                + "}"
+                + ".gc-send{"
+                + "width:40px!important;height:40px!important;border-radius:999px!important;"
+                + "background:var(--tg-accent)!important;color:#FFFFFF!important;border:0!important;"
+                + "}"
+                + ".gc-send svg{color:#FFFFFF!important;stroke:#FFFFFF!important;}"
+                + ".gc-composer-note{display:none!important;}"
+                + ".gc-draft-files{padding:0 4px!important;margin-bottom:5px!important;}"
+                + ".gc-thinking-row{"
+                + "align-self:flex-start!important;padding:3px 10px!important;border-radius:999px!important;"
+                + "background:var(--tg-bubble-in)!important;color:var(--tg-meta)!important;box-shadow:var(--tg-shadow)!important;"
+                + "}"
                 + "}";
         String js = "(function(){"
-                + "var id='muse-compact-header';"
+                + "var id='muse-telegram-theme';"
                 + "var el=document.getElementById(id);"
                 + "if(!el){el=document.createElement('style');el.id=id;(document.head||document.documentElement).appendChild(el);}"
-                + "var target='" + css + "';"
+                + "var target="" + css + "";"
                 + "if(el.textContent!==target){el.textContent=target;}"
                 + "})();";
         view.evaluateJavascript(js, null);
@@ -1008,7 +1116,7 @@ public class MainActivity extends Activity {
             if (webView != null) injectSiteEnhancements(webView);
             showSettingsHomeDialog();
         }, dialog, false);
-        addMenuRow(root, "紧凑群聊顶栏", (currentSite != null && currentSite.compactChatHeader) ? "已开启" : "已关闭", () -> {
+        addMenuRow(root, "Telegram 风格聊天布局", (currentSite != null && currentSite.compactChatHeader) ? "已开启" : "已关闭", () -> {
             if (currentSite == null) return;
             currentSite.compactChatHeader = !currentSite.compactChatHeader;
             store.upsertSite(currentSite);
