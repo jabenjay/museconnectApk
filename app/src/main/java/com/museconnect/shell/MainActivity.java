@@ -1311,14 +1311,14 @@ public class MainActivity extends Activity {
 
         TextView valueLabel = new TextView(this);
         valueLabel.setTextSize(15);
-        valueLabel.setTextColor(colorText());
+        valueLabel.setTextColor(colorTextPrimary());
         valueLabel.setText("上限：" + currentMb + " MB（当前已用 "
                 + formatBytesShort(ImageViewerDialog.getDiskCacheSizeBytes(this)) + "）");
         box.addView(valueLabel);
 
         TextView hint = new TextView(this);
         hint.setTextSize(12);
-        hint.setTextColor(colorSubText());
+        hint.setTextColor(colorTextSecondary());
         hint.setText("达到上限后，保存新图片时自动按时间滚动清理最早的缓存。");
         LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

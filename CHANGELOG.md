@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.10
+- **修复编译错误**：`MainActivity.java` 缓存设置弹窗中的 `colorText()` / `colorSubText()` 修正为实际方法名 `colorTextPrimary()` / `colorTextSecondary()`。
+
 ## 1.2.9
 - **极简重绘应用启动图标**：去掉多余渐变、光晕圆、副气泡、圆点、投影与副星芒，改为 **纯色青绿底（`#0F766E`，呼应 MuseConnect 品牌色）+ 单个纯白圆角聊天气泡 + 居中单颗四角星芒**，仅 2 层图形，桌面辨识度更高更耐看。
 
