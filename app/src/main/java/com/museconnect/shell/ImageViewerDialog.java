@@ -651,6 +651,9 @@ public class ImageViewerDialog extends Dialog {
                 }
             }
             byte[] data = bos.toByteArray();
+            if (data.length == 0 || !isValidImageData(data)) {
+                throw new RuntimeException("响应不是有效图片(" + mime + ")");
+            }
             putMemoryCache(targetUrl, data);
             MIME_CACHE.put(targetUrl, mime);
             writeDiskCache(targetUrl, data);
@@ -665,6 +668,28 @@ public class ImageViewerDialog extends Dialog {
                 } catch (Throwable ignored) {
                 }
             }
+        }
+    }
+
+    private static boolean isValidImageData(byte[] data) {
+        if (data == null || data.length < 16) return false;
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+        return bounds.outWidth > 0 && bounds.outHeight > 0;
+    }
+
+    private void evictCacheEntry(String url) {
+        if (TextUtils.isEmpty(url)) return;
+        MEMORY_CACHE.remove(url);
+        MIME_CACHE.remove(url);
+        try {
+            File f = getDiskCacheFile(url);
+            if (f != null && f.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -758,9 +783,21 @@ public class ImageViewerDialog extends Dialog {
     }
 
     private void decodeAndShow(String targetUrl, byte[] data, int token, int slideInDir) {
+        decodeAndShow(targetUrl, data, token, slideInDir, true);
+    }
+
+    private void decodeAndShow(String targetUrl, byte[] data, int token, int slideInDir, boolean allowRetry) {
         try {
             Bitmap bmp = decodeSampledBitmap(data);
             if (bmp == null) {
+                if (allowRetry) {
+                    evictCacheEntry(targetUrl);
+                    byte[] fresh = downloadImageBytes(targetUrl, token);
+                    if (fresh != null) {
+                        decodeAndShow(targetUrl, fresh, token, slideInDir, false);
+                        return;
+                    }
+                }
                 throw new RuntimeException("无法解码图片");
             }
             if (dismissed || token != requestToken) {
