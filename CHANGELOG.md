@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.6 (2026-12-29)
+- 去掉点击群聊左上 `>` 与右上滑杆设置按钮后底部出现的灰色遮罩（保留透明区域点击收起抽屉交互）。
+- 隐藏顶栏画板图标左侧重复的太阳/月亮暗色/亮色切换按钮（完整保留画板主题设置按钮）。
+- 修复调试日志中 `Uncaught TypeError: Cannot read properties of null (reading 'appendChild')` 报错，为 `document.head` 与顶栏融合目标节点补齐判空保护。
+
 ## v1.3.5 (2026-12-29)
 - 全面优化全应用动画过渡与衔接：
   - 新增 `res/anim/tg_sheet_enter.xml` / `tg_sheet_exit.xml` 与 `tg_dialog_enter.xml` / `tg_dialog_exit.xml`，为全部底部表单（菜单、设置、切换站点、编辑站点、书签、历史、缩放、日志、退出、图片操作）与居中弹窗（缓存、关于、收藏、SSL、更新）补齐平滑滑入滑出与缩放淡入淡出过渡。
