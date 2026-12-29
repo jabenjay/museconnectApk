@@ -25,6 +25,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Environment;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -75,6 +77,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE_CHOOSER = 1001;
     private static final int REQ_AUDIO_PERMISSION = 1002;
     private static final int REQ_CREDENTIAL_LOCK = 1003;
+    private static final int REQ_NOTIFY_PERMISSION = 1004;
     private static final int MAX_LOG_ENTRIES = 120;
 
     private SiteStore store;
@@ -128,6 +131,9 @@ public class MainActivity extends Activity {
             applySiteConfig(currentSite);
             loadUrl(getStartUrlForSite(currentSite));
         }
+
+        // 启动后台保活前台服务，减少切出 App 后断开重连
+        syncKeepAliveService();
 
         // 启动时静默检查 GitHub Release 是否有新版本
         UpdateChecker.check(this, false);
@@ -402,6 +408,9 @@ public class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         defaultUserAgent = settings.getUserAgentString() + " MuseConnectShell/1.0";
         settings.setUserAgentString(defaultUserAgent);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+        }
 
         webView.addJavascriptInterface(new ImageBridge(), "MuseImageBridge");
 
@@ -454,6 +463,9 @@ public class MainActivity extends Activity {
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 super.doUpdateVisitedHistory(view, url, isReload);
                 saveLastUrlIfMatchesCurrentSite(url);
+                if (currentSite != null && currentSite.compactChatHeader) {
+                    injectCompactChatHeader(view);
+                }
             }
 
             @Override
@@ -668,62 +680,121 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 针对 MuseConnect 手机端群聊页：将第二行的模式下拉框（如「多轮接力」）与设置滑块按钮
-     * 合并到第一行频道标题（如「日常聊天」）右侧空白处，节省纵向聊天可视空间。
+     * 针对 MuseConnect 手机端群聊页：通过几何位置（getBoundingClientRect）精准定位双排顶栏，
+     * 并用 inline !important 强制改为单排（覆盖 Tailwind w-full / flex-wrap / flex-col）。
      */
     private void injectCompactChatHeader(WebView view) {
         String js = "(function(){"
-                + "if(window.__museCompactHeaderInstalled) { if(window.__museCompactApply) window.__museCompactApply(); return; }"
-                + "window.__museCompactHeaderInstalled = true;"
-                + "var styleId='__muse_compact_header_css';"
-                + "if(!document.getElementById(styleId)){"
-                + "  var st=document.createElement('style');"
-                + "  st.id=styleId;"
-                + "  st.textContent='"
-                + "    .muse-compact-parent{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:space-between!important;gap:6px!important;padding-top:6px!important;padding-bottom:6px!important;height:auto!important;min-height:42px!important;}"
-                + "    .muse-compact-title{flex:1 1 auto!important;min-width:0!important;width:auto!important;margin:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;}"
-                + "    .muse-compact-controls{flex:0 0 auto!important;width:auto!important;display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;gap:4px!important;margin:0!important;padding:0!important;}"
-                + "    .muse-compact-controls button,.muse-compact-controls [role=combobox]{height:30px!important;min-height:30px!important;padding-left:8px!important;padding-right:6px!important;font-size:12px!important;white-space:nowrap!important;}"
-                + "  ';"
-                + "  document.head.appendChild(st);"
-                + "}"
+                + "if(window.__museCompactApply){ window.__museCompactApply(); return; }"
                 + "var modeRe=/多轮接力|并行回复|顺序接力|提及或全员|主持人/;"
+                + "function setImp(el, prop, val){ if(el && el.style) el.style.setProperty(prop, val, 'important'); }"
                 + "function findModeControl(){"
-                + "  var nodes=document.querySelectorAll('button,[role=combobox]');"
+                + "  var nodes=document.querySelectorAll('button,[role=combobox],select');"
+                + "  var best=null;"
                 + "  for(var i=0;i<nodes.length;i++){"
-                + "    var t=(nodes[i].innerText||'').trim();"
-                + "    if(t.length>0 && t.length<=10 && modeRe.test(t)) return nodes[i];"
+                + "    var el=nodes[i];"
+                + "    var t=(el.innerText||el.textContent||'').trim();"
+                + "    if(!t || t.length>14 || !modeRe.test(t)) continue;"
+                + "    var r=el.getBoundingClientRect();"
+                + "    if(r.width<20 || r.height<16 || r.top>260) continue;"
+                + "    if(!best || r.top<best.getBoundingClientRect().top) best=el;"
                 + "  }"
-                + "  return null;"
+                + "  return best;"
                 + "}"
                 + "function apply(){"
                 + "  var modeBtn=findModeControl();"
-                + "  if(!modeBtn) return;"
-                + "  var ctrlGroup=modeBtn.parentElement;"
-                + "  if(!ctrlGroup) return;"
-                + "  if(ctrlGroup.children.length===1 && ctrlGroup.parentElement && ctrlGroup.parentElement.children.length<=3){"
-                + "    ctrlGroup=ctrlGroup.parentElement;"
+                + "  if(!modeBtn) return false;"
+                + "  var mr=modeBtn.getBoundingClientRect();"
+                + "  var header=null;"
+                + "  var ctrlBranch=modeBtn;"
+                + "  var titleBranch=null;"
+                + "  var cur=modeBtn.parentElement;"
+                + "  for(var depth=0; depth<6 && cur && cur!==document.body; depth++){"
+                + "    var cr=cur.getBoundingClientRect();"
+                + "    if(cr.height>180) break;"
+                + "    var hasTextAbove=false;"
+                + "    var kids=cur.children;"
+                + "    if(kids.length>=2){"
+                + "      for(var j=0;j<kids.length;j++){"
+                + "        var k=kids[j];"
+                + "        if(k.contains(modeBtn)) { ctrlBranch=k; continue; }"
+                + "        var kt=(k.innerText||'').trim();"
+                + "        var kr=k.getBoundingClientRect();"
+                + "        if(kt.length>0 && kt.indexOf('实时连接')===-1 && kr.height>10 && kr.bottom<=mr.bottom+8 && kr.top<mr.top+10){"
+                + "          titleBranch=k;"
+                + "          hasTextAbove=true;"
+                + "          break;"
+                + "        }"
+                + "      }"
+                + "    }"
+                + "    if(hasTextAbove && cur.innerText.indexOf('实时连接')===-1){ header=cur; break; }"
+                + "    cur=cur.parentElement;"
                 + "  }"
-                + "  var header=ctrlGroup.parentElement;"
-                + "  if(!header) return;"
-                + "  var sibling=null;"
-                + "  for(var i=0;i<header.children.length;i++){"
-                + "    var ch=header.children[i];"
-                + "    if(ch!==ctrlGroup){ sibling=ch; break; }"
+                + "  if(!header) return false;"
+                + "  if(header.getAttribute('data-muse-compact')==='1') return true;"
+                + "  var beforeH=Math.round(header.getBoundingClientRect().height);"
+                + "  header.setAttribute('data-muse-compact','1');"
+                + "  setImp(header,'display','flex');"
+                + "  setImp(header,'flex-direction','row');"
+                + "  setImp(header,'flex-wrap','nowrap');"
+                + "  setImp(header,'align-items','center');"
+                + "  setImp(header,'justify-content','space-between');"
+                + "  setImp(header,'gap','6px');"
+                + "  setImp(header,'padding-top','6px');"
+                + "  setImp(header,'padding-bottom','6px');"
+                + "  setImp(header,'height','auto');"
+                + "  setImp(header,'min-height','40px');"
+                + "  if(titleBranch){"
+                + "    setImp(titleBranch,'flex','1 1 0%');"
+                + "    setImp(titleBranch,'min-width','0');"
+                + "    setImp(titleBranch,'width','auto');"
+                + "    setImp(titleBranch,'margin','0');"
+                + "    setImp(titleBranch,'flex-wrap','nowrap');"
+                + "    setImp(titleBranch,'overflow','hidden');"
+                + "    setImp(titleBranch,'white-space','nowrap');"
                 + "  }"
-                + "  if(!sibling) return;"
-                + "  if(header.classList.contains('muse-compact-parent')) return;"
-                + "  header.classList.add('muse-compact-parent');"
-                + "  sibling.classList.add('muse-compact-title');"
-                + "  ctrlGroup.classList.add('muse-compact-controls');"
+                + "  if(ctrlBranch && ctrlBranch!==header){"
+                + "    setImp(ctrlBranch,'flex','0 0 auto');"
+                + "    setImp(ctrlBranch,'width','auto');"
+                + "    setImp(ctrlBranch,'max-width','none');"
+                + "    setImp(ctrlBranch,'margin','0');"
+                + "    setImp(ctrlBranch,'padding','0');"
+                + "    setImp(ctrlBranch,'display','flex');"
+                + "    setImp(ctrlBranch,'flex-direction','row');"
+                + "    setImp(ctrlBranch,'flex-wrap','nowrap');"
+                + "    setImp(ctrlBranch,'align-items','center');"
+                + "    setImp(ctrlBranch,'gap','4px');"
+                + "  }"
+                + "  var walk=modeBtn.parentElement;"
+                + "  while(walk && walk!==header){"
+                + "    setImp(walk,'width','auto');"
+                + "    setImp(walk,'flex','0 0 auto');"
+                + "    setImp(walk,'flex-wrap','nowrap');"
+                + "    setImp(walk,'flex-direction','row');"
+                + "    setImp(walk,'display','flex');"
+                + "    setImp(walk,'align-items','center');"
+                + "    walk=walk.parentElement;"
+                + "  }"
+                + "  setImp(modeBtn,'height','30px');"
+                + "  setImp(modeBtn,'min-height','30px');"
+                + "  setImp(modeBtn,'padding-left','8px');"
+                + "  setImp(modeBtn,'padding-right','6px');"
+                + "  setImp(modeBtn,'font-size','12px');"
+                + "  setImp(modeBtn,'white-space','nowrap');"
+                + "  setImp(modeBtn,'flex-shrink','0');"
+                + "  var afterH=Math.round(header.getBoundingClientRect().height);"
+                + "  console.warn('[CompactHeader] ' + header.tagName + ' kids=' + header.children.length + ' ' + beforeH + 'px->' + afterH + 'px');"
+                + "  return true;"
                 + "}"
                 + "window.__museCompactApply=apply;"
                 + "apply();"
+                + "var tries=0;"
+                + "var tmr=setInterval(function(){ tries++; apply(); if(tries>=20) clearInterval(tmr); }, 400);"
                 + "var pending=false;"
                 + "var obs=new MutationObserver(function(){"
                 + "  if(pending) return;"
                 + "  pending=true;"
-                + "  setTimeout(function(){ pending=false; apply(); }, 180);"
+                + "  setTimeout(function(){ pending=false; apply(); }, 200);"
                 + "});"
                 + "obs.observe(document.body||document.documentElement,{childList:true,subtree:true});"
                 + "})();";
@@ -1039,6 +1110,19 @@ public class MainActivity extends Activity {
         }, dialog, false);
         addMenuRow(root, "退出当前站点 / 重新登录", "", this::showLogoutConfirmDialog, dialog, true);
 
+        addSectionHeader(root, "后台保活");
+        addMenuRow(root, "后台常驻保活", store.isKeepAliveEnabled() ? "已开启" : "已关闭", () -> {
+            store.setKeepAliveEnabled(!store.isKeepAliveEnabled());
+            syncKeepAliveService();
+            Toast.makeText(this, store.isKeepAliveEnabled()
+                    ? "已开启后台保活" : "已关闭后台保活", Toast.LENGTH_SHORT).show();
+            showSettingsHomeDialog();
+        }, dialog, false);
+        addMenuRow(root, "忽略电池优化", isIgnoringBatteryOptimizations() ? "已放行" : "点此放行",
+                this::requestIgnoreBatteryOptimizations, dialog, false);
+        addMenuRow(root, "系统后台权限设置", "允许自启动/后台活动",
+                this::openAppDetailsSettings, dialog, false);
+
         addSectionHeader(root, "安全与诊断");
         addMenuRow(root, "应用锁（指纹/密码）", store.isAppLockEnabled() ? "已开启" : "已关闭", () -> {
             store.setAppLockEnabled(!store.isAppLockEnabled());
@@ -1070,11 +1154,54 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private void syncKeepAliveService() {
+        if (store.isKeepAliveEnabled()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY_PERMISSION);
+            }
+            KeepAliveService.start(this);
+        } else {
+            KeepAliveService.stop(this);
+        }
+    }
+
+    private boolean isIgnoringBatteryOptimizations() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        }
+        return true;
+    }
+
+    private void requestIgnoreBatteryOptimizations() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        openAppDetailsSettings();
+    }
+
+    private void openAppDetailsSettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            i.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception ignored) {
+        }
+    }
+
     private String getVersionName() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.0.8";
+            return "1.1.0";
         }
     }
 
@@ -1628,6 +1755,10 @@ public class MainActivity extends Activity {
             appNeedsUnlock = true;
             wasStoppedInBackground = false;
         }
+        if (webView != null) {
+            webView.onResume();
+            webView.resumeTimers();
+        }
         maybePromptUnlock();
     }
 
@@ -1714,10 +1845,10 @@ public class MainActivity extends Activity {
         }
         long now = System.currentTimeMillis();
         if (now - lastBackPressMs < 1800) {
-            super.onBackPressed();
+            moveTaskToBack(true);
         } else {
             lastBackPressMs = now;
-            Toast.makeText(this, "再按一次返回退出", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "再按一次返回后台（保持连接）", Toast.LENGTH_SHORT).show();
         }
     }
 

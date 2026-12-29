@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+- **后台保活增强**：新增静默前台服务 `KeepAliveService`（`dataSync` + 局部 `WakeLock`，默认开启）、提升 WebView 渲染进程优先级为 `RENDERER_PRIORITY_IMPORTANT`、切后台不暂停 JS 定时器、双击返回改为 `moveTaskToBack(true)` 保留连接不销毁页面。
+- **系统保活设置入口**：`设置 → 后台保活` 新增「后台常驻保活」开关、「忽略电池优化」一键弹窗与「系统后台权限设置」快捷跳转（方便 ColorOS/一加等系统开启允许后台活动）。
+
+## 1.0.9
+- **重写紧凑群聊顶栏合并逻辑**：改用 `getBoundingClientRect()` 几何定位双排头栏，并直接写入 inline `!important` 样式覆盖 Tailwind `w-full` / `flex-wrap` / `flex-col`，将模式下拉框和滑块按钮强制合并为单排；新增 SPA 路由切换自动触发与诊断日志（`[CompactHeader]`，可在调试日志查看）。
+
 ## 1.0.8
 - **紧凑群聊顶栏（默认开启）**：自动将 MuseConnect 手机端群聊页第二行的模式下拉框（如「多轮接力」）和滑块设置按钮上移合并到第一行频道标题（如「日常聊天」）右侧空白处，收紧行高节省聊天可视空间；可在 `设置 → 当前站点 → 紧凑群聊顶栏` 随时开关。
 

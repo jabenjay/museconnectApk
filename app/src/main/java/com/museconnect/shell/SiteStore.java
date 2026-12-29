@@ -24,6 +24,7 @@ public class SiteStore {
     private static final String KEY_AUTO_HIDE_BAR = "auto_hide_top_bar";
     private static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
     private static final String KEY_APP_LOCK = "app_lock_enabled";
+    private static final String KEY_KEEP_ALIVE = "keep_alive_enabled";
 
     // 旧版字段（用于自动平滑迁移）
     private static final String LEGACY_SERVER_URL = "server_url";
@@ -186,5 +187,14 @@ public class SiteStore {
 
     public void setAppLockEnabled(boolean value) {
         prefs.edit().putBoolean(KEY_APP_LOCK, value).apply();
+    }
+
+    // 默认开启后台保活前台服务，减少切出 App 后断开重连
+    public boolean isKeepAliveEnabled() {
+        return prefs.getBoolean(KEY_KEEP_ALIVE, true);
+    }
+
+    public void setKeepAliveEnabled(boolean value) {
+        prefs.edit().putBoolean(KEY_KEEP_ALIVE, value).apply();
     }
 }
