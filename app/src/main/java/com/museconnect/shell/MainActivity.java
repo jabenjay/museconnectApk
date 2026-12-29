@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private ProgressBar progressBar;
     private View revealBarStrip;
+    private boolean topBarFusedHidden = false;
 
     private ValueCallback<Uri[]> filePathCallback;
     private PermissionRequest pendingWebPermission;
@@ -395,6 +396,7 @@ public class MainActivity extends Activity {
         }
 
         webView.addJavascriptInterface(new ImageBridge(), "MuseImageBridge");
+        webView.addJavascriptInterface(new ShellBridge(), "MuseShell");
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
@@ -630,7 +632,17 @@ public class MainActivity extends Activity {
         if (topBar == null || topBarDivider == null || revealBarStrip == null) return;
         topBar.setVisibility(visible ? View.VISIBLE : View.GONE);
         topBarDivider.setVisibility(visible ? View.VISIBLE : View.GONE);
-        revealBarStrip.setVisibility(visible ? View.GONE : View.VISIBLE);
+        revealBarStrip.setVisibility((visible || topBarFusedHidden) ? View.GONE : View.VISIBLE);
+    }
+
+    private void setTopBarFusedHidden(boolean fused) {
+        if (topBarFusedHidden == fused) return;
+        topBarFusedHidden = fused;
+        if (fused) {
+            setTopBarVisible(false);
+        } else {
+            setTopBarVisible(true);
+        }
     }
 
     private void injectSiteEnhancements(WebView view) {
@@ -705,26 +717,38 @@ public class MainActivity extends Activity {
                 + "--tg-accent:#8774E1;"
                 + "--tg-shadow:0 1px 2px rgba(16,16,16,0.61);"
                 + "}"
-                /* 1. 顶部栏：Telegram --middle-header-height: 48px / gap: 8px 单排布局 */
+                /* 1. 顶部双栏：微缩高度、字号与图标，整体更轻盈不挤 */
+                + "[data-muse-topbar='1']{"
+                + "min-height:42px!important;height:42px!important;padding-top:0!important;padding-bottom:0!important;"
+                + "padding-left:8px!important;padding-right:8px!important;"
+                + "}"
+                + "[data-muse-topbar='1'] h1,[data-muse-topbar='1'] h2,[data-muse-topbar='1'] h3{"
+                + "font-size:14px!important;line-height:1.2!important;font-weight:650!important;"
+                + "}"
+                + "[data-muse-topbar='1'] button{"
+                + "min-height:28px!important;height:28px!important;"
+                + "}"
+                + "[data-muse-topbar='1'] svg{width:16px!important;height:16px!important;}"
                 + ".gc-header{"
-                + "flex-wrap:nowrap!important;gap:8px!important;min-height:48px!important;height:48px!important;"
-                + "padding:0 10px!important;background:var(--tg-bar)!important;"
+                + "flex-wrap:nowrap!important;gap:6px!important;min-height:40px!important;height:40px!important;"
+                + "padding:0 8px!important;background:var(--tg-bar)!important;"
                 + "border-bottom:0.5px solid var(--tg-border)!important;"
                 + "}"
-                + ".gc-heading{flex:1 1 0px!important;min-width:0!important;flex-wrap:nowrap!important;gap:6px!important;}"
-                + ".gc-heading h1{font-size:16px!important;font-weight:700!important;color:var(--tg-bubble-in-fg)!important;"
+                + ".gc-heading{flex:1 1 0px!important;min-width:0!important;flex-wrap:nowrap!important;gap:4px!important;}"
+                + ".gc-heading h1{font-size:14px!important;font-weight:650!important;color:var(--tg-bubble-in-fg)!important;"
                 + "overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}"
                 + ".gc-member-chips{display:none!important;}"
-                + ".gc-head-actions{flex:0 0 auto!important;flex-wrap:nowrap!important;gap:4px!important;}"
+                + ".gc-head-actions{flex:0 0 auto!important;flex-wrap:nowrap!important;gap:3px!important;}"
                 + ".gc-quick-mode>span{display:none!important;}"
                 + ".gc-quick-mode .gc-select{"
-                + "width:auto!important;max-width:110px!important;min-height:28px!important;height:28px!important;"
-                + "padding:2px 8px!important;font-size:12px!important;line-height:1.2!important;"
+                + "width:auto!important;max-width:104px!important;min-height:26px!important;height:26px!important;"
+                + "padding:1px 7px!important;font-size:11.5px!important;line-height:1.2!important;"
                 + "border-radius:999px!important;border:0.5px solid var(--tg-border)!important;"
                 + "background:var(--tg-composer-bg)!important;color:var(--tg-bubble-in-fg)!important;"
                 + "}"
-                + ".gc-icon-button,.gc-mobile-groups{width:32px!important;height:32px!important;flex:0 0 auto!important;border-radius:999px!important;color:var(--tg-meta)!important;}"
-                + ".gc-stop-button{min-height:28px!important;height:28px!important;padding-inline:8px!important;font-size:12px!important;border-radius:999px!important;}"
+                + ".gc-icon-button,.gc-mobile-groups{width:28px!important;height:28px!important;flex:0 0 auto!important;border-radius:999px!important;color:var(--tg-meta)!important;}"
+                + ".gc-icon-button svg,.gc-mobile-groups svg{width:16px!important;height:16px!important;}"
+                + ".gc-stop-button{min-height:26px!important;height:26px!important;padding-inline:7px!important;font-size:11.5px!important;border-radius:999px!important;}"
                 /* 2. 实时连接状态条：超薄居中状态指示 */
                 + ".gc-stream-status{"
                 + "justify-content:center!important;padding:2px 10px!important;font-size:11px!important;"
@@ -812,6 +836,84 @@ public class MainActivity extends Activity {
                 + "if(!el){el=document.createElement('style');el.id=id;(document.head||document.documentElement).appendChild(el);}"
                 + "var target=\"" + css + "\";"
                 + "if(el.textContent!==target){el.textContent=target;}"
+                + "function mkIconBtn(id,label,paths,cb){"
+                + "  var b=document.getElementById(id);"
+                + "  if(b) return b;"
+                + "  b=document.createElement('button');"
+                + "  b.id=id; b.type='button'; b.setAttribute('aria-label',label); b.title=label;"
+                + "  b.style.cssText='display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:28px;height:28px;padding:0;margin:0;border:0;border-radius:999px;background:transparent;color:var(--tg-meta,#64748b);cursor:pointer;';"
+                + "  var svg=document.createElementNS('http://www.w3.org/2000/svg','svg');"
+                + "  svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('width','16'); svg.setAttribute('height','16');"
+                + "  svg.setAttribute('fill','none'); svg.setAttribute('stroke','currentColor');"
+                + "  svg.setAttribute('stroke-width','2'); svg.setAttribute('stroke-linecap','round'); svg.setAttribute('stroke-linejoin','round');"
+                + "  for(var i=0;i<paths.length;i++){"
+                + "    var p=document.createElementNS('http://www.w3.org/2000/svg',paths[i][0]);"
+                + "    for(var k in paths[i][1]){ p.setAttribute(k, paths[i][1][k]); }"
+                + "    svg.appendChild(p);"
+                + "  }"
+                + "  b.appendChild(svg);"
+                + "  b.addEventListener('click',function(e){ e.stopPropagation(); e.preventDefault(); cb(); });"
+                + "  return b;"
+                + "}"
+                + "function findTopBarRightContainer(gcHeader){"
+                + "  var gr=gcHeader.getBoundingClientRect();"
+                + "  var cands=document.querySelectorAll('header,[role=banner]');"
+                + "  var bar=null;"
+                + "  for(var i=0;i<cands.length;i++){"
+                + "    var c=cands[i];"
+                + "    if(c===gcHeader || c.contains(gcHeader) || gcHeader.contains(c)) continue;"
+                + "    var r=c.getBoundingClientRect();"
+                + "    if(r.width>=window.innerWidth*0.75 && r.height>=32 && r.height<=80 && r.bottom<=gr.top+10 && r.top<gr.top-12){"
+                + "      bar=c; break;"
+                + "    }"
+                + "  }"
+                + "  if(!bar) return null;"
+                + "  if(bar.getAttribute('data-muse-topbar')!=='1'){ bar.setAttribute('data-muse-topbar','1'); }"
+                + "  var btns=bar.querySelectorAll('button,a,[role=button]');"
+                + "  var rightmost=null, maxR=-1;"
+                + "  for(var j=0;j<btns.length;j++){"
+                + "    var bj=btns[j];"
+                + "    if(bj.id==='muse-native-menu-btn' || bj.id==='muse-native-site-btn') continue;"
+                + "    var br=bj.getBoundingClientRect();"
+                + "    if(br.width>0 && br.right>maxR){ maxR=br.right; rightmost=bj; }"
+                + "  }"
+                + "  return (rightmost && rightmost.parentElement) ? rightmost.parentElement : bar;"
+                + "}"
+                + "function syncButtons(){"
+                + "  if(!window.MuseShell) return;"
+                + "  var gcHeader=document.querySelector('.gc-header');"
+                + "  var gcActions=document.querySelector('.gc-head-actions');"
+                + "  if(!gcHeader || !gcActions){"
+                + "    window.MuseShell.setFused(false);"
+                + "    return;"
+                + "  }"
+                + "  var siteBtn=mkIconBtn('muse-native-site-btn','切换站点',["
+                + "    ['circle',{cx:'12',cy:'12',r:'9'}],"
+                + "    ['path',{d:'M3.6 9h16.8M3.6 15h16.8'}],"
+                + "    ['path',{d:'M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18'}]"
+                + "  ],function(){ window.MuseShell.openSiteSwitcher(); });"
+                + "  if(siteBtn.parentElement!==gcActions){ gcActions.appendChild(siteBtn); }"
+                + "  var menuBtn=mkIconBtn('muse-native-menu-btn','App 菜单',["
+                + "    ['circle',{cx:'12',cy:'5',r:'1.5',fill:'currentColor',stroke:'none'}],"
+                + "    ['circle',{cx:'12',cy:'12',r:'1.5',fill:'currentColor',stroke:'none'}],"
+                + "    ['circle',{cx:'12',cy:'19',r:'1.5',fill:'currentColor',stroke:'none'}]"
+                + "  ],function(){ window.MuseShell.openMenu(); });"
+                + "  var topRight=findTopBarRightContainer(gcHeader);"
+                + "  var targetMenuParent=topRight || gcActions;"
+                + "  if(menuBtn.parentElement!==targetMenuParent){ targetMenuParent.appendChild(menuBtn); }"
+                + "  window.MuseShell.setFused(true);"
+                + "}"
+                + "window.__museSyncButtons=syncButtons;"
+                + "syncButtons();"
+                + "if(!window.__museFuseObserver){"
+                + "  window.__museFuseObserver=true;"
+                + "  var fp=false;"
+                + "  var mo=new MutationObserver(function(){"
+                + "    if(fp) return; fp=true;"
+                + "    setTimeout(function(){ fp=false; if(window.__museSyncButtons) window.__museSyncButtons(); }, 180);"
+                + "  });"
+                + "  mo.observe(document.body||document.documentElement,{childList:true,subtree:true});"
+                + "}"
                 + "})();";
         view.evaluateJavascript(js, null);
     }
@@ -1116,10 +1218,13 @@ public class MainActivity extends Activity {
             if (webView != null) injectSiteEnhancements(webView);
             showSettingsHomeDialog();
         }, dialog, false);
-        addMenuRow(root, "Telegram 风格聊天布局", (currentSite != null && currentSite.compactChatHeader) ? "已开启" : "已关闭", () -> {
+        addMenuRow(root, "Telegram 布局与融合顶栏", (currentSite != null && currentSite.compactChatHeader) ? "已开启" : "已关闭", () -> {
             if (currentSite == null) return;
             currentSite.compactChatHeader = !currentSite.compactChatHeader;
             store.upsertSite(currentSite);
+            if (!currentSite.compactChatHeader) {
+                setTopBarFusedHidden(false);
+            }
             if (webView != null) webView.reload();
             showSettingsHomeDialog();
         }, dialog, false);
@@ -1872,6 +1977,23 @@ public class MainActivity extends Activity {
         public void openImage(String url) {
             if (TextUtils.isEmpty(url)) return;
             runOnUiThread(() -> openImageViewer(url));
+        }
+    }
+
+    private class ShellBridge {
+        @JavascriptInterface
+        public void openSiteSwitcher() {
+            runOnUiThread(() -> showSiteSwitcherDialog());
+        }
+
+        @JavascriptInterface
+        public void openMenu() {
+            runOnUiThread(() -> showMenuDialog());
+        }
+
+        @JavascriptInterface
+        public void setFused(boolean fused) {
+            runOnUiThread(() -> setTopBarFusedHidden(fused));
         }
     }
 
