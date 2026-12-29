@@ -1,7 +1,6 @@
 package com.museconnect.shell;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
@@ -207,19 +206,6 @@ public class ImageViewerDialog extends Dialog {
         counterLp.topMargin = Math.round(44 * density);
         rootLayout.addView(counterView, counterLp);
         updateCounter();
-
-        TextView hint = new TextView(activity);
-        hint.setText("左右滑切图 · 上下滑关闭 · 双指/双击缩放 · 长按菜单");
-        hint.setTextColor(Color.argb(165, 255, 255, 255));
-        hint.setTextSize(11);
-        hint.setPadding(24, 10, 24, 10);
-        FrameLayout.LayoutParams hintLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
-        );
-        hintLp.bottomMargin = Math.round(28 * density);
-        rootLayout.addView(hint, hintLp);
 
         // 先设置内容视图，避免 Android 11+ 在 decor 未安装前调用 getInsetsController() 闪退
         setContentView(rootLayout);
@@ -484,37 +470,33 @@ public class ImageViewerDialog extends Dialog {
     private void showActionsMenu() {
         String currentUrl = getCurrentUrl();
         if (TextUtils.isEmpty(currentUrl)) return;
-        String[] options = new String[]{
-                "复制图片",
-                "下载图片到相册",
-                "在浏览器中打开",
-                "复制图片链接"
-        };
-        new AlertDialog.Builder(activity)
-                .setItems(options, (dialog, which) -> {
-                    switch (which) {
-                        case 0:
-                            copyImageToClipboard();
-                            break;
-                        case 1:
-                            saveImageToGallery();
-                            break;
-                        case 2:
-                            try {
-                                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)));
-                            } catch (ActivityNotFoundException ignored) {
-                            }
-                            break;
-                        case 3:
-                            ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-                            if (cm != null) {
-                                cm.setPrimaryClip(ClipData.newPlainText("image_url", currentUrl));
-                                Toast.makeText(activity, "已复制图片链接", Toast.LENGTH_SHORT).show();
-                            }
-                            break;
-                    }
-                })
-                .show();
+        TgUi.Sheet sheet = TgUi.createBottomSheet(activity, true, "图片操作", true);
+        LinearLayout card = TgUi.createCard(activity, true);
+        TgUi.addActionRow(card, true, "⧉", TgUi.ICON_BLUE, "复制图片", "", false, false, false, () -> {
+            sheet.dismiss();
+            copyImageToClipboard();
+        });
+        TgUi.addActionRow(card, true, "↓", TgUi.ICON_GREEN, "保存到相册", "", false, false, false, () -> {
+            sheet.dismiss();
+            saveImageToGallery();
+        });
+        TgUi.addActionRow(card, true, "↗", TgUi.ICON_PURPLE, "在浏览器打开", "", false, false, false, () -> {
+            sheet.dismiss();
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)));
+            } catch (ActivityNotFoundException ignored) {
+            }
+        });
+        TgUi.addActionRow(card, true, "⛓", TgUi.ICON_ORANGE, "复制图片链接", "", false, false, true, () -> {
+            sheet.dismiss();
+            ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("image_url", currentUrl));
+                Toast.makeText(activity, "已复制图片链接", Toast.LENGTH_SHORT).show();
+            }
+        });
+        sheet.content.addView(card);
+        sheet.show();
     }
 
     private void copyImageToClipboard() {

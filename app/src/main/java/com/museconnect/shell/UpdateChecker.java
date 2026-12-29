@@ -1,7 +1,6 @@
 package com.museconnect.shell;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -93,21 +92,46 @@ public class UpdateChecker {
 
                 mainHandler.post(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
-                    new AlertDialog.Builder(activity)
-                            .setTitle("发现新版本 v" + latestClean)
-                            .setMessage("当前版本：v" + currentVersion + "\n\n更新内容：\n" + finalNotes)
-                            .setPositiveButton("立即更新", (d, w) -> {
-                                if (!TextUtils.isEmpty(finalApkUrl)) {
-                                    downloadApk(activity, finalApkUrl, finalApkName);
-                                } else if (!TextUtils.isEmpty(finalHtmlUrl)) {
-                                    openBrowser(activity, finalHtmlUrl);
-                                }
-                            })
-                            .setNeutralButton("忽略此版本", (d, w) ->
-                                    prefs.edit().putString(KEY_IGNORED_VERSION, latestClean).apply()
-                            )
-                            .setNegativeButton("稍后再说", null)
-                            .show();
+                    SiteStore store = new SiteStore(activity);
+                    int mode = store.getThemeMode();
+                    boolean dark;
+                    if (mode == SiteStore.THEME_DARK) {
+                        dark = true;
+                    } else if (mode == SiteStore.THEME_LIGHT) {
+                        dark = false;
+                    } else {
+                        int night = activity.getResources().getConfiguration().uiMode
+                                & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+                        dark = night == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                    }
+                    TgUi.Sheet dlg = TgUi.createCenterDialog(activity, dark, "发现新版本", true);
+                    android.widget.LinearLayout badgeRow = new android.widget.LinearLayout(activity);
+                    badgeRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+                    badgeRow.setPadding(0, 0, 0, TgUi.dp(activity, 10));
+                    badgeRow.addView(TgUi.createBadgePill(activity, dark, "v" + currentVersion + " → v" + latestClean));
+                    dlg.content.addView(badgeRow);
+                    TgUi.addDialogMessage(dlg.content, dark, finalNotes);
+
+                    android.widget.Button ignoreBtn = TgUi.createPillButton(activity, dark, "忽略", TgUi.BTN_NEUTRAL);
+                    ignoreBtn.setOnClickListener(v -> {
+                        prefs.edit().putString(KEY_IGNORED_VERSION, latestClean).apply();
+                        dlg.dismiss();
+                    });
+                    android.widget.Button laterBtn = TgUi.createPillButton(activity, dark, "稍后", TgUi.BTN_NEUTRAL);
+                    laterBtn.setOnClickListener(v -> dlg.dismiss());
+                    android.widget.Button updateBtn = TgUi.createPillButton(activity, dark, "立即更新", TgUi.BTN_PRIMARY);
+                    updateBtn.setOnClickListener(v -> {
+                        dlg.dismiss();
+                        if (!TextUtils.isEmpty(finalApkUrl)) {
+                            downloadApk(activity, finalApkUrl, finalApkName);
+                        } else if (!TextUtils.isEmpty(finalHtmlUrl)) {
+                            openBrowser(activity, finalHtmlUrl);
+                        }
+                    });
+                    TgUi.addFooterButton(dlg, ignoreBtn, 0f, 0);
+                    TgUi.addFooterButton(dlg, laterBtn, 0f, 8);
+                    TgUi.addFooterButton(dlg, updateBtn, 0f, 8);
+                    dlg.show();
                 });
             } catch (Exception e) {
                 if (manual) {

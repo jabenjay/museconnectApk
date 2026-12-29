@@ -3,7 +3,6 @@ package com.museconnect.shell;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.DownloadManager;
 import android.app.KeyguardManager;
@@ -172,27 +171,27 @@ public class MainActivity extends Activity {
     }
 
     private int colorSurface() {
-        return isDarkTheme() ? Color.parseColor("#161920") : Color.parseColor("#F8FAFC");
+        return TgUi.card(isDarkTheme());
     }
 
     private int colorBackground() {
-        return isDarkTheme() ? Color.parseColor("#0F1115") : Color.parseColor("#FFFFFF");
+        return TgUi.bg(isDarkTheme());
     }
 
     private int colorDivider() {
-        return isDarkTheme() ? Color.parseColor("#252A36") : Color.parseColor("#E2E8F0");
+        return TgUi.divider(isDarkTheme());
     }
 
     private int colorTextPrimary() {
-        return isDarkTheme() ? Color.parseColor("#F3F4F6") : Color.parseColor("#0F172A");
+        return TgUi.textPrimary(isDarkTheme());
     }
 
     private int colorTextSecondary() {
-        return isDarkTheme() ? Color.parseColor("#9CA3AF") : Color.parseColor("#64748B");
+        return TgUi.textSecondary(isDarkTheme());
     }
 
     private int colorAccent() {
-        return isDarkTheme() ? Color.parseColor("#93C5FD") : Color.parseColor("#2563EB");
+        return TgUi.accent(isDarkTheme());
     }
 
     private int dialogTheme() {
@@ -344,7 +343,14 @@ public class MainActivity extends Activity {
         if (topBarDivider != null) topBarDivider.setBackgroundColor(colorDivider());
         if (siteTitleView != null) siteTitleView.setTextColor(text);
         if (menuBtnView != null) menuBtnView.setColorFilter(text);
-        if (netBadgeView != null) netBadgeView.setTextColor(accent);
+        if (netBadgeView != null) {
+            netBadgeView.setTextColor(accent);
+            netBadgeView.setBackground(TgUi.roundRect(TgUi.accentSoft(dark), dp(999), Color.TRANSPARENT, 0));
+        }
+        if (progressBar != null) {
+            progressBar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+            progressBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.TRANSPARENT));
+        }
 
         int webBg = bg;
         if (currentSite != null && !TextUtils.isEmpty(currentSite.bgColor)) {
@@ -470,12 +476,16 @@ public class MainActivity extends Activity {
                 if (currentSite != null && currentSite.ignoreSsl) {
                     handler.proceed();
                 } else {
-                    new AlertDialog.Builder(MainActivity.this, dialogTheme())
-                            .setTitle("SSL 证书提示")
-                            .setMessage("当前服务器证书未受系统信任，是否继续访问？")
-                            .setPositiveButton("继续", (d, w) -> handler.proceed())
-                            .setNegativeButton("取消", (d, w) -> handler.cancel())
-                            .show();
+                    boolean dark = isDarkTheme();
+                    TgUi.Sheet dlg = TgUi.createCenterDialog(MainActivity.this, dark, "SSL 证书提示", false);
+                    TgUi.addDialogMessage(dlg.content, dark, "当前服务器证书未受系统信任，是否继续访问？");
+                    Button cancelBtn = TgUi.createPillButton(MainActivity.this, dark, "取消", TgUi.BTN_NEUTRAL);
+                    cancelBtn.setOnClickListener(v -> { dlg.dismiss(); handler.cancel(); });
+                    Button okBtn = TgUi.createPillButton(MainActivity.this, dark, "继续访问", TgUi.BTN_DANGER);
+                    okBtn.setOnClickListener(v -> { dlg.dismiss(); handler.proceed(); });
+                    TgUi.addFooterButton(dlg, cancelBtn, 0f, 0);
+                    TgUi.addFooterButton(dlg, okBtn, 0f, 8);
+                    dlg.show();
                 }
             }
 
@@ -1225,286 +1235,341 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ==================== 通用分类弹窗构建器 ====================
-
-    private LinearLayout createSheetContainer(Dialog dialog, String title) {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(colorSurface());
-        int hPad = dp(16);
-        root.setPadding(hPad, dp(16), hPad, dp(14));
-        scroll.addView(root);
-
-        TextView tvTitle = new TextView(this);
-        tvTitle.setText(title);
-        tvTitle.setTextSize(17);
-        tvTitle.setTypeface(null, Typeface.BOLD);
-        tvTitle.setTextColor(colorTextPrimary());
-        tvTitle.setPadding(dp(4), 0, dp(4), dp(8));
-        root.addView(tvTitle);
-
-        dialog.setContentView(scroll);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(colorSurface()));
-            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.88f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
-        return root;
-    }
-
-    private void addSectionHeader(LinearLayout parent, String label) {
-        TextView tv = new TextView(this);
-        tv.setText(label);
-        tv.setTextSize(11);
-        tv.setTypeface(null, Typeface.BOLD);
-        tv.setTextColor(colorAccent());
-        tv.setPadding(dp(4), dp(12), dp(4), dp(4));
-        parent.addView(tv);
-    }
-
-    private void addMenuRow(LinearLayout parent, String label, String subtitle, Runnable action, Dialog dialog, boolean danger) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(6), dp(11), dp(6), dp(11));
-        row.setOnClickListener(v -> {
-            if (dialog != null) dialog.dismiss();
-            action.run();
-        });
-
-        TextView main = new TextView(this);
-        main.setText(label);
-        main.setTextSize(15);
-        main.setTextColor(danger ? Color.parseColor("#EF4444") : colorTextPrimary());
-        row.addView(main, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        if (!TextUtils.isEmpty(subtitle)) {
-            TextView sub = new TextView(this);
-            sub.setText(subtitle);
-            sub.setTextSize(12);
-            sub.setTextColor(colorTextSecondary());
-            row.addView(sub);
-        }
-        parent.addView(row);
-
-        View div = new View(this);
-        div.setBackgroundColor(colorDivider());
-        parent.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-    }
-
-    // ==================== 精简分类菜单 ====================
+    // ==================== Telegram 风格原生弹窗与表单 ====================
 
     private void showMenuDialog() {
-        Dialog dialog = new Dialog(this, dialogTheme());
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout root = createSheetContainer(dialog, "菜单");
+        boolean dark = isDarkTheme();
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "菜单", true);
 
-        addSectionHeader(root, "站点与导航");
-        addMenuRow(root, "切换 / 添加站点", currentSite != null ? currentSite.getDisplayName() : "",
-                this::showSiteSwitcherDialog, dialog, false);
+        TgUi.addSectionLabel(sheet.content, dark, "站点与导航");
+        LinearLayout navCard = TgUi.createCard(this, dark);
+        TgUi.addActionRow(navCard, dark, "🌐", TgUi.ICON_BLUE, "切换 / 添加站点",
+                currentSite != null ? currentSite.getDisplayName() : "",
+                false, true, false, () -> {
+                    sheet.dismiss();
+                    showSiteSwitcherDialog();
+                });
         if (currentSite != null && currentSite.hasDualUrls()) {
-            addMenuRow(root, currentSite.useLan ? "切换到公网地址" : "切换到内网地址",
-                    currentSite.useLan ? "当前内网" : "当前公网", () -> {
+            TgUi.addActionRow(navCard, dark, "⇄", TgUi.ICON_TEAL,
+                    currentSite.useLan ? "切换到公网地址" : "切换到内网地址",
+                    currentSite.useLan ? "当前内网" : "当前公网",
+                    false, false, false, () -> {
+                        sheet.dismiss();
                         currentSite.useLan = !currentSite.useLan;
                         currentSite.lastUrl = "";
                         store.upsertSite(currentSite);
                         applySiteConfig(currentSite);
                         loadUrl(currentSite.getActiveBaseUrl());
-                    }, dialog, false);
+                    });
         }
-        addMenuRow(root, "刷新当前页", "", () -> { if (webView != null) webView.reload(); }, dialog, false);
-        addMenuRow(root, "回到首页", "", () -> {
-            if (currentSite != null) {
-                currentSite.lastUrl = currentSite.getActiveBaseUrl();
-                store.upsertSite(currentSite);
-                loadUrl(currentSite.getActiveBaseUrl());
-            }
-        }, dialog, false);
-        addMenuRow(root, "书签", currentSite != null && !currentSite.bookmarks.isEmpty()
-                ? currentSite.bookmarks.size() + " 个" : "", this::showBookmarksDialog, dialog, false);
-        if (webView != null && webView.canGoForward()) {
-            addMenuRow(root, "前进 ›", "", () -> webView.goForward(), dialog, false);
+        TgUi.addActionRow(navCard, dark, "↻", TgUi.ICON_GREEN, "刷新当前页", "",
+                false, false, false, () -> {
+                    sheet.dismiss();
+                    if (webView != null) webView.reload();
+                });
+        TgUi.addActionRow(navCard, dark, "⌂", TgUi.ICON_INDIGO, "回到首页", "",
+                false, false, false, () -> {
+                    sheet.dismiss();
+                    if (currentSite != null) {
+                        currentSite.lastUrl = currentSite.getActiveBaseUrl();
+                        store.upsertSite(currentSite);
+                        loadUrl(currentSite.getActiveBaseUrl());
+                    }
+                });
+        boolean hasForward = (webView != null && webView.canGoForward());
+        TgUi.addActionRow(navCard, dark, "★", TgUi.ICON_ORANGE, "书签",
+                currentSite != null && !currentSite.bookmarks.isEmpty()
+                        ? currentSite.bookmarks.size() + " 个" : "",
+                false, true, !hasForward, () -> {
+                    sheet.dismiss();
+                    showBookmarksDialog();
+                });
+        if (hasForward) {
+            TgUi.addActionRow(navCard, dark, "→", TgUi.ICON_SLATE, "前进", "",
+                    false, false, true, () -> {
+                        sheet.dismiss();
+                        if (webView != null) webView.goForward();
+                    });
         }
+        sheet.content.addView(navCard);
 
-        addSectionHeader(root, "常用工具");
-        addMenuRow(root, "复制当前链接", "", () -> {
-            String cur = webView != null ? webView.getUrl() : "";
-            if (!TextUtils.isEmpty(cur)) {
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("url", cur));
-                    Toast.makeText(this, "已复制当前链接", Toast.LENGTH_SHORT).show();
-                }
-            }
-        }, dialog, false);
-        addMenuRow(root, "在系统浏览器打开", "", () -> {
-            String cur = webView != null ? webView.getUrl() : "";
-            if (!TextUtils.isEmpty(cur)) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(cur)));
-                } catch (ActivityNotFoundException ignored) {
-                }
-            }
-        }, dialog, false);
+        TgUi.addSectionLabel(sheet.content, dark, "常用工具");
+        LinearLayout toolCard = TgUi.createCard(this, dark);
+        TgUi.addActionRow(toolCard, dark, "⧉", TgUi.ICON_PURPLE, "复制当前链接", "",
+                false, false, false, () -> {
+                    sheet.dismiss();
+                    String cur = webView != null ? webView.getUrl() : "";
+                    if (!TextUtils.isEmpty(cur)) {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("url", cur));
+                            Toast.makeText(this, "已复制当前链接", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+        TgUi.addActionRow(toolCard, dark, "↗", TgUi.ICON_BLUE, "在系统浏览器打开", "",
+                false, false, false, () -> {
+                    sheet.dismiss();
+                    String cur = webView != null ? webView.getUrl() : "";
+                    if (!TextUtils.isEmpty(cur)) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(cur)));
+                        } catch (ActivityNotFoundException ignored) {
+                        }
+                    }
+                });
+        TgUi.addActionRow(toolCard, dark, "◷", TgUi.ICON_TEAL, "浏览历史", "",
+                false, true, true, () -> {
+                    sheet.dismiss();
+                    showHistoryDialog();
+                });
+        sheet.content.addView(toolCard);
 
-        addSectionHeader(root, "系统");
-        addMenuRow(root, "设置", "外观 · 站点 · 安全 · 更新", this::showSettingsHomeDialog, dialog, false);
+        TgUi.addSectionLabel(sheet.content, dark, "系统");
+        LinearLayout sysCard = TgUi.createCard(this, dark);
+        TgUi.addActionRow(sysCard, dark, "⚙", TgUi.ICON_SLATE, "设置",
+                "", false, true, true, () -> {
+                    sheet.dismiss();
+                    showSettingsHomeDialog();
+                });
+        sheet.content.addView(sysCard);
 
-        dialog.show();
+        sheet.show();
     }
 
-    // ==================== 分类设置页 ====================
+    // ==================== Telegram 分组设置页 ====================
 
     private void showSettingsHomeDialog() {
-        Dialog dialog = new Dialog(this, dialogTheme());
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout root = createSheetContainer(dialog, "设置");
+        boolean dark = isDarkTheme();
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "设置", true);
 
-        addSectionHeader(root, "外观与显示");
-        addMenuRow(root, "主题", store.getThemeLabel(), this::showThemePickerDialog, dialog, false);
-        addMenuRow(root, "隐藏通知栏（沉浸全屏）", store.isImmersive() ? "已开启" : "已关闭", () -> {
-            store.setImmersive(!store.isImmersive());
-            applyImmersiveMode();
-            showSettingsHomeDialog();
-        }, dialog, false);
-        addMenuRow(root, "顶栏自动隐藏", store.isAutoHideTopBar() ? "已开启" : "已关闭", () -> {
-            store.setAutoHideTopBar(!store.isAutoHideTopBar());
-            applyGlobalFlags();
-            showSettingsHomeDialog();
-        }, dialog, false);
-        addMenuRow(root, "屏幕常亮", store.isKeepScreenOn() ? "已开启" : "已关闭", () -> {
-            store.setKeepScreenOn(!store.isKeepScreenOn());
-            applyGlobalFlags();
-            showSettingsHomeDialog();
-        }, dialog, false);
+        TgUi.addSectionLabel(sheet.content, dark, "外观与显示");
+        LinearLayout lookCard = TgUi.createCard(this, dark);
+        TgUi.addActionRow(lookCard, dark, "◑", TgUi.ICON_PURPLE, "主题",
+                store.getThemeLabel(), false, true, false, () -> {
+                    sheet.dismiss();
+                    showThemePickerDialog();
+                });
+        TgUi.addToggleRow(lookCard, dark, "⛶", TgUi.ICON_BLUE, "隐藏通知栏",
+                "", store.isImmersive(), false, () -> {
+                    store.setImmersive(!store.isImmersive());
+                    applyImmersiveMode();
+                    sheet.dismiss();
+                    showSettingsHomeDialog();
+                });
+        TgUi.addToggleRow(lookCard, dark, "⇵", TgUi.ICON_TEAL, "顶栏自动隐藏",
+                "", store.isAutoHideTopBar(), false, () -> {
+                    store.setAutoHideTopBar(!store.isAutoHideTopBar());
+                    applyGlobalFlags();
+                    sheet.dismiss();
+                    showSettingsHomeDialog();
+                });
+        TgUi.addToggleRow(lookCard, dark, "☀", TgUi.ICON_ORANGE, "屏幕常亮",
+                "", store.isKeepScreenOn(), true, () -> {
+                    store.setKeepScreenOn(!store.isKeepScreenOn());
+                    applyGlobalFlags();
+                    sheet.dismiss();
+                    showSettingsHomeDialog();
+                });
+        sheet.content.addView(lookCard);
 
-        addSectionHeader(root, "当前站点");
-        addMenuRow(root, "编辑站点信息", "网址 / 内网 / Token / CSS",
-                () -> showSiteEditorDialog(currentSite, false), dialog, false);
-        addMenuRow(root, "网页缩放比例", (currentSite != null ? currentSite.zoomPercent : 100) + "%",
-                this::showZoomDialog, dialog, false);
-        addMenuRow(root, "浏览器标识（UA）", (currentSite != null && currentSite.desktopUa) ? "电脑版" : "手机版", () -> {
-            if (currentSite == null) return;
-            currentSite.desktopUa = !currentSite.desktopUa;
-            store.upsertSite(currentSite);
-            applySiteConfig(currentSite);
-            if (webView != null) webView.reload();
-            showSettingsHomeDialog();
-        }, dialog, false);
-        addMenuRow(root, "解除文字选择限制", (currentSite != null && currentSite.forceSelectText) ? "已开启" : "已关闭", () -> {
-            if (currentSite == null) return;
-            currentSite.forceSelectText = !currentSite.forceSelectText;
-            store.upsertSite(currentSite);
-            if (webView != null) injectSiteEnhancements(webView);
-            showSettingsHomeDialog();
-        }, dialog, false);
-        addMenuRow(root, "Telegram 全局主题与融合顶栏", (currentSite != null && currentSite.compactChatHeader) ? "已开启" : "已关闭", () -> {
-            if (currentSite == null) return;
-            currentSite.compactChatHeader = !currentSite.compactChatHeader;
-            store.upsertSite(currentSite);
-            if (!currentSite.compactChatHeader) {
-                setTopBarFusedHidden(false);
-            }
-            if (webView != null) webView.reload();
-            showSettingsHomeDialog();
-        }, dialog, false);
-        addMenuRow(root, "退出当前站点 / 重新登录", "", this::showLogoutConfirmDialog, dialog, true);
+        TgUi.addSectionLabel(sheet.content, dark, "当前站点");
+        LinearLayout siteCard = TgUi.createCard(this, dark);
+        TgUi.addActionRow(siteCard, dark, "✎", TgUi.ICON_BLUE, "编辑站点信息",
+                "", false, true, false, () -> {
+                    sheet.dismiss();
+                    showSiteEditorDialog(currentSite, false);
+                });
+        TgUi.addActionRow(siteCard, dark, "Aa", TgUi.ICON_INDIGO, "网页缩放比例",
+                (currentSite != null ? currentSite.zoomPercent : 100) + "%",
+                false, true, false, () -> {
+                    sheet.dismiss();
+                    showZoomDialog();
+                });
+        TgUi.addToggleRow(siteCard, dark, "🖥", TgUi.ICON_SLATE, "电脑版 UA",
+                "",
+                currentSite != null && currentSite.desktopUa, false, () -> {
+                    if (currentSite == null) return;
+                    currentSite.desktopUa = !currentSite.desktopUa;
+                    store.upsertSite(currentSite);
+                    applySiteConfig(currentSite);
+                    if (webView != null) webView.reload();
+                    sheet.dismiss();
+                    showSettingsHomeDialog();
+                });
+        TgUi.addToggleRow(siteCard, dark, "I", TgUi.ICON_TEAL, "解除文字选择限制",
+                "", currentSite != null && currentSite.forceSelectText, false, () -> {
+                    if (currentSite == null) return;
+                    currentSite.forceSelectText = !currentSite.forceSelectText;
+                    store.upsertSite(currentSite);
+                    if (webView != null) injectSiteEnhancements(webView);
+                    sheet.dismiss();
+                    showSettingsHomeDialog();
+                });
+        TgUi.addToggleRow(siteCard, dark, "✈", TgUi.ICON_BLUE, "Telegram 全局主题与融合顶栏",
+                "", currentSite != null && currentSite.compactChatHeader, false, () -> {
+                    if (currentSite == null) return;
+                    currentSite.compactChatHeader = !currentSite.compactChatHeader;
+                    store.upsertSite(currentSite);
+                    if (!currentSite.compactChatHeader) {
+                        setTopBarFusedHidden(false);
+                    }
+                    if (webView != null) webView.reload();
+                    sheet.dismiss();
+                    showSettingsHomeDialog();
+                });
+        TgUi.addActionRow(siteCard, dark, "↪", TgUi.ICON_RED, "退出当前站点 / 重新登录",
+                "", true, true, true, () -> {
+                    sheet.dismiss();
+                    showLogoutConfirmDialog();
+                });
+        sheet.content.addView(siteCard);
 
-        addSectionHeader(root, "后台保活");
-        addMenuRow(root, "后台常驻保活", store.isKeepAliveEnabled() ? "已开启" : "已关闭", () -> {
-            store.setKeepAliveEnabled(!store.isKeepAliveEnabled());
-            syncKeepAliveService();
-            Toast.makeText(this, store.isKeepAliveEnabled()
-                    ? "已开启后台保活" : "已关闭后台保活", Toast.LENGTH_SHORT).show();
-            showSettingsHomeDialog();
-        }, dialog, false);
-        addMenuRow(root, "忽略电池优化", isIgnoringBatteryOptimizations() ? "已放行" : "点此放行",
-                this::requestIgnoreBatteryOptimizations, dialog, false);
-        addMenuRow(root, "系统后台权限设置", "允许自启动/后台活动",
-                this::openAppDetailsSettings, dialog, false);
+        TgUi.addSectionLabel(sheet.content, dark, "后台保活");
+        LinearLayout keepCard = TgUi.createCard(this, dark);
+        TgUi.addToggleRow(keepCard, dark, "⚡", TgUi.ICON_GREEN, "后台常驻保活",
+                "", store.isKeepAliveEnabled(), false, () -> {
+                    store.setKeepAliveEnabled(!store.isKeepAliveEnabled());
+                    syncKeepAliveService();
+                    Toast.makeText(this, store.isKeepAliveEnabled()
+                            ? "已开启后台保活" : "已关闭后台保活", Toast.LENGTH_SHORT).show();
+                    sheet.dismiss();
+                    showSettingsHomeDialog();
+                });
+        TgUi.addActionRow(keepCard, dark, "🔋", TgUi.ICON_GREEN, "忽略电池优化",
+                isIgnoringBatteryOptimizations() ? "已放行" : "去放行",
+                false, true, false, () -> {
+                    sheet.dismiss();
+                    requestIgnoreBatteryOptimizations();
+                });
+        TgUi.addActionRow(keepCard, dark, "⚙", TgUi.ICON_SLATE, "系统后台权限设置",
+                "", false, true, true, () -> {
+                    sheet.dismiss();
+                    openAppDetailsSettings();
+                });
+        sheet.content.addView(keepCard);
 
-        addSectionHeader(root, "安全与诊断");
-        addMenuRow(root, "应用锁（指纹/密码）", store.isAppLockEnabled() ? "已开启" : "已关闭", () -> {
-            store.setAppLockEnabled(!store.isAppLockEnabled());
-            Toast.makeText(this, store.isAppLockEnabled()
-                    ? "已开启应用锁" : "已关闭应用锁", Toast.LENGTH_SHORT).show();
-            showSettingsHomeDialog();
-        }, dialog, false);
-        addMenuRow(root, "调试日志", debugLogs.size() + " 条", this::showDebugLogDialog, dialog, false);
-
-        addSectionHeader(root, "存储与缓存");
+        TgUi.addSectionLabel(sheet.content, dark, "安全与存储");
+        LinearLayout secCard = TgUi.createCard(this, dark);
+        TgUi.addToggleRow(secCard, dark, "🔒", TgUi.ICON_ORANGE, "应用锁",
+                "", store.isAppLockEnabled(), false, () -> {
+                    store.setAppLockEnabled(!store.isAppLockEnabled());
+                    Toast.makeText(this, store.isAppLockEnabled()
+                            ? "已开启应用锁" : "已关闭应用锁", Toast.LENGTH_SHORT).show();
+                    sheet.dismiss();
+                    showSettingsHomeDialog();
+                });
         String cacheSummary = formatBytesShort(ImageViewerDialog.getDiskCacheSizeBytes(this))
                 + " / " + store.getMaxCacheMb() + " MB";
-        addMenuRow(root, "最大图片缓存", cacheSummary, this::showCacheLimitDialog, dialog, false);
+        TgUi.addActionRow(secCard, dark, "💾", TgUi.ICON_BLUE, "最大图片缓存",
+                cacheSummary, false, true, false, () -> {
+                    sheet.dismiss();
+                    showCacheLimitDialog();
+                });
+        TgUi.addActionRow(secCard, dark, "≡", TgUi.ICON_SLATE, "调试日志",
+                debugLogs.size() + " 条", false, true, true, () -> {
+                    sheet.dismiss();
+                    showDebugLogDialog();
+                });
+        sheet.content.addView(secCard);
 
-        addSectionHeader(root, "关于");
-        addMenuRow(root, "关于与检查更新", "v" + getVersionName(), this::showAboutDialog, dialog, false);
+        TgUi.addSectionLabel(sheet.content, dark, "关于");
+        LinearLayout aboutCard = TgUi.createCard(this, dark);
+        TgUi.addActionRow(aboutCard, dark, "i", TgUi.ICON_BLUE, "关于与检查更新",
+                "v" + getVersionName(), false, true, true, () -> {
+                    sheet.dismiss();
+                    showAboutDialog();
+                });
+        sheet.content.addView(aboutCard);
 
-        dialog.show();
+        sheet.show();
     }
 
     private void showCacheLimitDialog() {
+        boolean dark = isDarkTheme();
         final int step = 16;
         final int minMb = SiteStore.MIN_MAX_CACHE_MB;
         final int maxMb = SiteStore.MAX_MAX_CACHE_MB;
         final int maxProgress = (maxMb - minMb) / step;
         final int currentMb = store.getMaxCacheMb();
         final int[] selectedMb = new int[]{currentMb};
+        final long usedBytes = ImageViewerDialog.getDiskCacheSizeBytes(this);
 
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(22), dp(14), dp(22), dp(6));
+        TgUi.Sheet dlg = TgUi.createCenterDialog(this, dark, "最大图片缓存", true);
 
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView valueLabel = new TextView(this);
-        valueLabel.setTextSize(15);
-        valueLabel.setTextColor(colorTextPrimary());
-        valueLabel.setText("上限：" + currentMb + " MB（当前已用 "
-                + formatBytesShort(ImageViewerDialog.getDiskCacheSizeBytes(this)) + "）");
-        box.addView(valueLabel);
+        valueLabel.setTextSize(14);
+        valueLabel.setTextColor(TgUi.textPrimary(dark));
+        valueLabel.setText("当前已用 " + formatBytesShort(usedBytes));
+        topRow.addView(valueLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView hint = new TextView(this);
-        hint.setTextSize(12);
-        hint.setTextColor(colorTextSecondary());
-        hint.setText("达到上限后，保存新图片时自动按时间滚动清理最早的缓存。");
-        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintLp.topMargin = dp(4);
-        hintLp.bottomMargin = dp(12);
-        box.addView(hint, hintLp);
+        TextView pill = TgUi.createBadgePill(this, dark, currentMb + " MB");
+        topRow.addView(pill);
+        dlg.content.addView(topRow);
+
+        View topSpacer = new View(this);
+        dlg.content.addView(topSpacer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(14)));
 
         SeekBar seekBar = new SeekBar(this);
         seekBar.setMax(maxProgress);
         seekBar.setProgress(Math.max(0, Math.min(maxProgress, (currentMb - minMb) / step)));
+        TgUi.styleSeekBar(seekBar, dark);
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 selectedMb[0] = minMb + progress * step;
-                valueLabel.setText("上限：" + selectedMb[0] + " MB（当前已用 "
-                        + formatBytesShort(ImageViewerDialog.getDiskCacheSizeBytes(MainActivity.this)) + "）");
+                pill.setText(selectedMb[0] + " MB");
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
             @Override public void onStopTrackingTouch(SeekBar sb) {}
         });
-        box.addView(seekBar);
+        dlg.content.addView(seekBar);
 
-        new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("最大图片缓存")
-                .setView(box)
-                .setPositiveButton("确定", (d, w) -> {
-                    store.setMaxCacheMb(selectedMb[0]);
-                    ImageViewerDialog.trimDiskCacheNow(this, selectedMb[0] * 1024L * 1024L);
-                    Toast.makeText(this, "已设为最大 " + selectedMb[0] + " MB", Toast.LENGTH_SHORT).show();
-                    showSettingsHomeDialog();
-                })
-                .setNeutralButton("清空缓存", (d, w) -> {
-                    ImageViewerDialog.clearAllCache(this);
-                    Toast.makeText(this, "已清空图片缓存", Toast.LENGTH_SHORT).show();
-                    showSettingsHomeDialog();
-                })
-                .setNegativeButton("取消", (d, w) -> showSettingsHomeDialog())
-                .show();
+        LinearLayout rangeRow = new LinearLayout(this);
+        rangeRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView minTv = new TextView(this);
+        minTv.setText(minMb + " MB");
+        minTv.setTextSize(11);
+        minTv.setTextColor(TgUi.textSecondary(dark));
+        rangeRow.addView(minTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView maxTv = new TextView(this);
+        maxTv.setText(maxMb + " MB");
+        maxTv.setTextSize(11);
+        maxTv.setTextColor(TgUi.textSecondary(dark));
+        rangeRow.addView(maxTv);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rLp.topMargin = dp(4);
+        dlg.content.addView(rangeRow, rLp);
+
+        Button clearBtn = TgUi.createPillButton(this, dark, "清空缓存", TgUi.BTN_DANGER);
+        clearBtn.setOnClickListener(v -> {
+            ImageViewerDialog.clearAllCache(this);
+            Toast.makeText(this, "已清空图片缓存", Toast.LENGTH_SHORT).show();
+            dlg.dismiss();
+            showSettingsHomeDialog();
+        });
+        Button cancelBtn = TgUi.createPillButton(this, dark, "取消", TgUi.BTN_NEUTRAL);
+        cancelBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            showSettingsHomeDialog();
+        });
+        Button okBtn = TgUi.createPillButton(this, dark, "确定", TgUi.BTN_PRIMARY);
+        okBtn.setOnClickListener(v -> {
+            store.setMaxCacheMb(selectedMb[0]);
+            ImageViewerDialog.trimDiskCacheNow(this, selectedMb[0] * 1024L * 1024L);
+            Toast.makeText(this, "已设为最大 " + selectedMb[0] + " MB", Toast.LENGTH_SHORT).show();
+            dlg.dismiss();
+            showSettingsHomeDialog();
+        });
+        TgUi.addFooterButton(dlg, clearBtn, 0f, 0);
+        TgUi.addFooterButton(dlg, cancelBtn, 0f, 8);
+        TgUi.addFooterButton(dlg, okBtn, 0f, 8);
+        dlg.show();
     }
 
     private static String formatBytesShort(long bytes) {
@@ -1514,19 +1579,23 @@ public class MainActivity extends Activity {
     }
 
     private void showThemePickerDialog() {
-        String[] labels = new String[]{"跟随系统（默认）", "浅色（白）", "深色（黑）"};
+        boolean dark = isDarkTheme();
+        String[] labels = new String[]{"跟随系统（默认）", "浅色（Telegram Day）", "深色（Telegram Night）"};
         int checked = store.getThemeMode();
-        new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("选择主题")
-                .setSingleChoiceItems(labels, checked, (d, which) -> {
-                    store.setThemeMode(which);
-                    applyTheme();
-                    applyImmersiveMode();
-                    d.dismiss();
-                    Toast.makeText(this, "已切换为：" + labels[which], Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "选择主题", true);
+        LinearLayout card = TgUi.createCard(this, dark);
+        for (int i = 0; i < labels.length; i++) {
+            final int mode = i;
+            TgUi.addRadioRow(card, dark, labels[i], "", checked == i, i == labels.length - 1, () -> {
+                store.setThemeMode(mode);
+                applyTheme();
+                applyImmersiveMode();
+                sheet.dismiss();
+                Toast.makeText(this, "已切换为：" + labels[mode], Toast.LENGTH_SHORT).show();
+            });
+        }
+        sheet.content.addView(card);
+        sheet.show();
     }
 
     private void syncKeepAliveService() {
@@ -1576,56 +1645,95 @@ public class MainActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.1.2";
+            return "1.3.1";
         }
     }
 
     private void showAboutDialog() {
-        String msg = "应用名称：MuseConnect\n"
-                + "当前版本：v" + getVersionName() + "\n"
-                + "项目仓库：github.com/jabenjay/museconnectApk\n"
-                + "说明：超轻量零第三方依赖全屏 WebView 外壳，支持多站点切换、内/公网双地址、图片放大预览、页面持久化与自动检查更新。";
-        new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("关于与更新")
-                .setMessage(msg)
-                .setPositiveButton("检查更新", (d, w) -> UpdateChecker.check(this, true))
-                .setNeutralButton("打开仓库", (d, w) -> {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/jabenjay/museconnectApk")));
-                    } catch (ActivityNotFoundException ignored) {
-                    }
-                })
-                .setNegativeButton("关闭", null)
-                .show();
+        boolean dark = isDarkTheme();
+        TgUi.Sheet dlg = TgUi.createCenterDialog(this, dark, "关于 MuseConnect", true);
+
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setPadding(0, dp(2), 0, dp(10));
+        TextView badge = TgUi.createBadgePill(this, dark, "v" + getVersionName());
+        hero.addView(badge);
+        TextView repo = new TextView(this);
+        repo.setText("jabenjay/museconnectApk");
+        repo.setTextSize(12);
+        repo.setTextColor(TgUi.textSecondary(dark));
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rLp.leftMargin = dp(8);
+        hero.addView(repo, rLp);
+        dlg.content.addView(hero);
+
+        TgUi.addDialogMessage(dlg.content, dark,
+                "零第三方依赖轻量全屏 WebView 外壳，支持多站点切换、内/公网双地址、Telegram 全应用主题、两级滚动图片缓存与自动检查更新。");
+
+        Button repoBtn = TgUi.createPillButton(this, dark, "仓库", TgUi.BTN_NEUTRAL);
+        repoBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://github.com/jabenjay/museconnectApk")));
+            } catch (ActivityNotFoundException ignored) {
+            }
+        });
+        Button closeBtn = TgUi.createPillButton(this, dark, "关闭", TgUi.BTN_NEUTRAL);
+        closeBtn.setOnClickListener(v -> dlg.dismiss());
+        Button updateBtn = TgUi.createPillButton(this, dark, "检查更新", TgUi.BTN_PRIMARY);
+        updateBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            UpdateChecker.check(this, true);
+        });
+        TgUi.addFooterButton(dlg, repoBtn, 0f, 0);
+        TgUi.addFooterButton(dlg, closeBtn, 0f, 8);
+        TgUi.addFooterButton(dlg, updateBtn, 0f, 8);
+        dlg.show();
     }
 
     // ==================== 站点切换与编辑 ====================
 
     private void showSiteSwitcherDialog() {
+        boolean dark = isDarkTheme();
         List<SiteConfig> sites = store.loadSites();
-        List<String> labels = new ArrayList<>();
-        for (SiteConfig s : sites) {
-            String prefix = (currentSite != null && s.id.equals(currentSite.id)) ? "✓ " : "   ";
-            String tag = s.hasDualUrls() ? (s.useLan ? " [内网]" : " [公网]") : "";
-            labels.add(prefix + s.getDisplayName() + tag);
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "切换站点", true);
+
+        if (!sites.isEmpty()) {
+            TgUi.addSectionLabel(sheet.content, dark, "已保存站点");
+            LinearLayout listCard = TgUi.createCard(this, dark);
+            for (int i = 0; i < sites.size(); i++) {
+                SiteConfig site = sites.get(i);
+                boolean active = currentSite != null && site.id.equals(currentSite.id);
+                String sub = site.getActiveBaseUrl() + (site.hasDualUrls()
+                        ? (site.useLan ? " · 内网" : " · 公网") : "");
+                TgUi.addRadioRow(listCard, dark, site.getDisplayName(), sub, active,
+                        i == sites.size() - 1, () -> {
+                            sheet.dismiss();
+                            switchToSite(site);
+                        });
+            }
+            sheet.content.addView(listCard);
         }
-        labels.add("+ 添加新站点");
-        new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("切换站点")
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    if (which == sites.size()) {
-                        showSiteEditorDialog(null, false);
-                    } else {
-                        switchToSite(sites.get(which));
-                    }
-                })
-                .setNeutralButton("管理当前站点", (d, w) -> {
-                    if (currentSite != null) {
+
+        TgUi.addSectionLabel(sheet.content, dark, "管理");
+        LinearLayout actionCard = TgUi.createCard(this, dark);
+        TgUi.addActionRow(actionCard, dark, "+", TgUi.ICON_BLUE, "添加新站点", "",
+                false, true, currentSite == null, () -> {
+                    sheet.dismiss();
+                    showSiteEditorDialog(null, false);
+                });
+        if (currentSite != null) {
+            TgUi.addActionRow(actionCard, dark, "✎", TgUi.ICON_SLATE, "管理当前站点",
+                    currentSite.getDisplayName(), false, true, true, () -> {
+                        sheet.dismiss();
                         showSiteEditorDialog(currentSite, false);
-                    }
-                })
-                .show();
+                    });
+        }
+        sheet.content.addView(actionCard);
+        sheet.show();
     }
 
     private void switchToSite(SiteConfig site) {
@@ -1642,117 +1750,91 @@ public class MainActivity extends Activity {
     }
 
     private void showSiteEditorDialog(SiteConfig existing, boolean required) {
+        boolean dark = isDarkTheme();
         final boolean isNew = (existing == null);
         final SiteConfig target = isNew ? new SiteConfig() : existing;
 
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(20);
-        box.setPadding(pad, dp(12), pad, dp(12));
-        scroll.addView(box);
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, isNew ? "添加站点" : "编辑站点", !required);
 
-        EditText nameInput = addLabeledInput(box, "站点名称", "MuseConnect", target.name,
+        TgUi.addSectionLabel(sheet.content, dark, "连接信息");
+        LinearLayout formCard = TgUi.createCard(this, dark);
+        formCard.setPadding(dp(14), dp(8), dp(14), dp(14));
+        EditText nameInput = addLabeledInput(formCard, dark, "站点名称", "MuseConnect", target.name,
                 InputType.TYPE_CLASS_TEXT, false);
-        EditText urlInput = addLabeledInput(box, "主地址（公网或默认地址）", "https://example.com 或 http://192.168.1.10:8080",
+        EditText urlInput = addLabeledInput(formCard, dark, "主地址（公网或默认地址）",
+                "https://example.com 或 http://192.168.1.10:8080",
                 target.url, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, false);
-        EditText lanInput = addLabeledInput(box, "备用内网地址（可选）",
+        EditText lanInput = addLabeledInput(formCard, dark, "备用内网地址（可选）",
                 "http://192.168.1.10:8080", target.lanUrl,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, false);
-        EditText tokenInput = addLabeledInput(box, "管理员 Token（可选，自动填入登录框）",
+        EditText tokenInput = addLabeledInput(formCard, dark, "管理员 Token（仅登录页自动填入）",
                 "留空则手动登录", target.token,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, false);
-        EditText bgInput = addLabeledInput(box, "自定义网页底色（可选 HEX，留空跟随主题）", "留空跟随系统/主题",
-                target.bgColor, InputType.TYPE_CLASS_TEXT, false);
-        EditText cssInput = addLabeledInput(box, "自定义注入 CSS（可选）",
+        EditText bgInput = addLabeledInput(formCard, dark, "自定义网页底色（可选 HEX）",
+                "留空跟随主题", target.bgColor, InputType.TYPE_CLASS_TEXT, false);
+        EditText cssInput = addLabeledInput(formCard, dark, "自定义注入 CSS（可选）",
                 "footer, .banner { display: none !important; }", target.customCss,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE, true);
+        sheet.content.addView(formCard);
 
-        CheckBox sslBox = new CheckBox(this);
-        sslBox.setText("信任自签名 HTTPS 证书");
-        sslBox.setChecked(target.ignoreSsl);
-        box.addView(sslBox);
+        final boolean[] ignoreSsl = new boolean[]{target.ignoreSsl};
+        final boolean[] desktopUa = new boolean[]{target.desktopUa};
+        final boolean[] forceSelect = new boolean[]{target.forceSelectText};
 
-        CheckBox deskBox = new CheckBox(this);
-        deskBox.setText("默认使用电脑版 UA");
-        deskBox.setChecked(target.desktopUa);
-        box.addView(deskBox);
-
-        CheckBox selBox = new CheckBox(this);
-        selBox.setText("强制允许长按选择/复制文字");
-        selBox.setChecked(target.forceSelectText);
-        box.addView(selBox);
+        TgUi.addSectionLabel(sheet.content, dark, "选项");
+        LinearLayout optCard = TgUi.createCard(this, dark);
+        Runnable[] rebuildOpts = new Runnable[1];
+        rebuildOpts[0] = () -> {
+            optCard.removeAllViews();
+            TgUi.addToggleRow(optCard, dark, "🛡", TgUi.ICON_ORANGE, "信任自签名 HTTPS 证书",
+                    "", ignoreSsl[0], false, () -> {
+                        ignoreSsl[0] = !ignoreSsl[0];
+                        rebuildOpts[0].run();
+                    });
+            TgUi.addToggleRow(optCard, dark, "🖥", TgUi.ICON_SLATE, "默认使用电脑版 UA",
+                    "", desktopUa[0], false, () -> {
+                        desktopUa[0] = !desktopUa[0];
+                        rebuildOpts[0].run();
+                    });
+            TgUi.addToggleRow(optCard, dark, "I", TgUi.ICON_TEAL, "强制允许选择/复制文字",
+                    "", forceSelect[0], true, () -> {
+                        forceSelect[0] = !forceSelect[0];
+                        rebuildOpts[0].run();
+                    });
+        };
+        rebuildOpts[0].run();
+        sheet.content.addView(optCard);
 
         if (!isNew && !required) {
-            View sep = new View(this);
-            sep.setBackgroundColor(colorDivider());
-            LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 1
-            );
-            sepLp.topMargin = dp(12);
-            sepLp.bottomMargin = dp(10);
-            box.addView(sep, sepLp);
-
-            Button logoutBtn = new Button(this);
-            logoutBtn.setText("退出此站点 / 重新登录");
-            logoutBtn.setAllCaps(false);
-            logoutBtn.setTextColor(Color.WHITE);
-            logoutBtn.setBackgroundColor(Color.parseColor("#B91C1C"));
-            box.addView(logoutBtn, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
-            ));
-
-            Button delBtn = new Button(this);
-            delBtn.setText("删除此站点");
-            delBtn.setAllCaps(false);
-            LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
-            );
-            delLp.topMargin = dp(8);
-            box.addView(delBtn, delLp);
-
-            AlertDialog dialog = new AlertDialog.Builder(this, dialogTheme())
-                    .setTitle("编辑站点")
-                    .setView(scroll)
-                    .setPositiveButton("保存并打开", null)
-                    .setNegativeButton("取消", null)
-                    .create();
-            logoutBtn.setOnClickListener(v -> {
-                dialog.dismiss();
-                showLogoutConfirmDialog();
-            });
-            delBtn.setOnClickListener(v -> {
-                dialog.dismiss();
-                store.deleteSite(target.id);
-                currentSite = store.getActiveSite();
-                if (currentSite == null) {
-                    showSiteEditorDialog(null, true);
-                } else {
-                    applySiteConfig(currentSite);
-                    loadUrl(getStartUrlForSite(currentSite));
-                }
-            });
-            showSaveDialog(dialog, target, nameInput, urlInput, lanInput, tokenInput, bgInput, cssInput, sslBox, deskBox, selBox);
-            return;
+            TgUi.addSectionLabel(sheet.content, dark, "危险操作");
+            LinearLayout dangerCard = TgUi.createCard(this, dark);
+            TgUi.addActionRow(dangerCard, dark, "↪", TgUi.ICON_RED, "退出此站点 / 重新登录",
+                    "", true, true, false, () -> {
+                        sheet.dismiss();
+                        showLogoutConfirmDialog();
+                    });
+            TgUi.addActionRow(dangerCard, dark, "✕", TgUi.ICON_RED, "删除此站点",
+                    "", true, false, true, () -> {
+                        sheet.dismiss();
+                        store.deleteSite(target.id);
+                        currentSite = store.getActiveSite();
+                        if (currentSite == null) {
+                            showSiteEditorDialog(null, true);
+                        } else {
+                            applySiteConfig(currentSite);
+                            loadUrl(getStartUrlForSite(currentSite));
+                        }
+                    });
+            sheet.content.addView(dangerCard);
         }
 
-        AlertDialog.Builder b = new AlertDialog.Builder(this, dialogTheme())
-                .setTitle(isNew ? "添加站点" : "编辑站点")
-                .setView(scroll)
-                .setCancelable(!required)
-                .setPositiveButton("保存并打开", null);
         if (!required) {
-            b.setNegativeButton("取消", null);
+            Button cancelBtn = TgUi.createPillButton(this, dark, "取消", TgUi.BTN_NEUTRAL);
+            cancelBtn.setOnClickListener(v -> sheet.dismiss());
+            TgUi.addFooterButton(sheet, cancelBtn, 1f, 0);
         }
-        showSaveDialog(b.create(), target, nameInput, urlInput, lanInput, tokenInput, bgInput, cssInput, sslBox, deskBox, selBox);
-    }
-
-    private void showSaveDialog(AlertDialog dialog, SiteConfig target,
-                                EditText nameInput, EditText urlInput, EditText lanInput,
-                                EditText tokenInput, EditText bgInput, EditText cssInput,
-                                CheckBox sslBox, CheckBox deskBox, CheckBox selBox) {
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        Button saveBtn = TgUi.createPillButton(this, dark, "保存并打开", TgUi.BTN_PRIMARY);
+        saveBtn.setOnClickListener(v -> {
             String mainUrl = normalizeUrl(urlInput.getText().toString().trim());
             String lanUrl = normalizeUrl(lanInput.getText().toString().trim());
             if (TextUtils.isEmpty(mainUrl) && TextUtils.isEmpty(lanUrl)) {
@@ -1772,9 +1854,9 @@ public class MainActivity extends Activity {
             target.token = tokenInput.getText().toString().trim();
             target.bgColor = bgInput.getText().toString().trim();
             target.customCss = cssInput.getText().toString().trim();
-            target.ignoreSsl = sslBox.isChecked();
-            target.desktopUa = deskBox.isChecked();
-            target.forceSelectText = selBox.isChecked();
+            target.ignoreSsl = ignoreSsl[0];
+            target.desktopUa = desktopUa[0];
+            target.forceSelectText = forceSelect[0];
             if (!target.getActiveBaseUrl().equals(oldBase)) {
                 target.lastUrl = "";
             }
@@ -1783,30 +1865,25 @@ public class MainActivity extends Activity {
             currentSite = target;
             applySiteConfig(target);
             loadUrl(target.getActiveBaseUrl());
-            dialog.dismiss();
+            sheet.dismiss();
         });
+        TgUi.addFooterButton(sheet, saveBtn, 1f, required ? 0 : 10);
+        sheet.show();
     }
 
-    private EditText addLabeledInput(LinearLayout parent, String label, String hint,
+    private EditText addLabeledInput(LinearLayout parent, boolean dark, String label, String hint,
                                      String value, int inputType, boolean multiLine) {
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextSize(12);
+        tv.setTextColor(TgUi.textSecondary(dark));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        );
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(8);
+        lp.bottomMargin = dp(4);
         parent.addView(tv, lp);
 
-        EditText et = new EditText(this);
-        et.setHint(hint);
-        et.setText(value != null ? value : "");
-        et.setInputType(inputType);
-        et.setSingleLine(!multiLine);
-        if (multiLine) {
-            et.setMinLines(2);
-            et.setMaxLines(5);
-        }
+        EditText et = TgUi.createInput(this, dark, hint, value, inputType, multiLine);
         parent.addView(et);
         return et;
     }
@@ -1815,53 +1892,78 @@ public class MainActivity extends Activity {
 
     private void showBookmarksDialog() {
         if (currentSite == null) return;
-        List<String> labels = new ArrayList<>();
-        labels.add("+ 收藏当前页面");
-        for (SiteConfig.Bookmark b : currentSite.bookmarks) {
-            labels.add(b.title);
+        boolean dark = isDarkTheme();
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "书签", true);
+
+        LinearLayout addCard = TgUi.createCard(this, dark);
+        TgUi.addActionRow(addCard, dark, "+", TgUi.ICON_BLUE, "收藏当前页面", "",
+                false, true, true, () -> {
+                    sheet.dismiss();
+                    addCurrentPageBookmark();
+                });
+        sheet.content.addView(addCard);
+
+        if (!currentSite.bookmarks.isEmpty()) {
+            TgUi.addSectionLabel(sheet.content, dark, "已收藏 (" + currentSite.bookmarks.size() + ")");
+            LinearLayout listCard = TgUi.createCard(this, dark);
+            for (int i = 0; i < currentSite.bookmarks.size(); i++) {
+                final int idx = i;
+                SiteConfig.Bookmark b = currentSite.bookmarks.get(i);
+                TgUi.addActionRow(listCard, dark, "★", TgUi.ICON_ORANGE, b.title, "",
+                        false, true, i == currentSite.bookmarks.size() - 1, () -> {
+                            sheet.dismiss();
+                            TgUi.Sheet detail = TgUi.createCenterDialog(this, dark, b.title, true);
+                            TgUi.addDialogMessage(detail.content, dark, b.url);
+                            Button delBtn = TgUi.createPillButton(this, dark, "删除", TgUi.BTN_DANGER);
+                            delBtn.setOnClickListener(v -> {
+                                detail.dismiss();
+                                currentSite.bookmarks.remove(idx);
+                                store.upsertSite(currentSite);
+                                Toast.makeText(this, "已删除书签", Toast.LENGTH_SHORT).show();
+                            });
+                            Button cancelBtn = TgUi.createPillButton(this, dark, "取消", TgUi.BTN_NEUTRAL);
+                            cancelBtn.setOnClickListener(v -> detail.dismiss());
+                            Button openBtn = TgUi.createPillButton(this, dark, "打开", TgUi.BTN_PRIMARY);
+                            openBtn.setOnClickListener(v -> {
+                                detail.dismiss();
+                                loadUrl(b.url);
+                            });
+                            TgUi.addFooterButton(detail, delBtn, 0f, 0);
+                            TgUi.addFooterButton(detail, cancelBtn, 0f, 8);
+                            TgUi.addFooterButton(detail, openBtn, 0f, 8);
+                            detail.show();
+                        });
+            }
+            sheet.content.addView(listCard);
         }
-        new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("常用页面书签")
-                .setItems(labels.toArray(new String[0]), (d, which) -> {
-                    if (which == 0) {
-                        addCurrentPageBookmark();
-                    } else {
-                        SiteConfig.Bookmark b = currentSite.bookmarks.get(which - 1);
-                        new AlertDialog.Builder(this, dialogTheme())
-                                .setTitle(b.title)
-                                .setMessage(b.url)
-                                .setPositiveButton("打开", (dd, ww) -> loadUrl(b.url))
-                                .setNegativeButton("删除", (dd, ww) -> {
-                                    currentSite.bookmarks.remove(which - 1);
-                                    store.upsertSite(currentSite);
-                                    Toast.makeText(this, "已删除书签", Toast.LENGTH_SHORT).show();
-                                })
-                                .setNeutralButton("取消", null)
-                                .show();
-                    }
-                })
-                .show();
+        sheet.show();
     }
 
     private void addCurrentPageBookmark() {
         if (currentSite == null || webView == null) return;
         String curUrl = webView.getUrl();
         if (TextUtils.isEmpty(curUrl)) return;
-        EditText titleInput = new EditText(this);
-        titleInput.setSingleLine(true);
+        boolean dark = isDarkTheme();
+        TgUi.Sheet dlg = TgUi.createCenterDialog(this, dark, "收藏当前页面", true);
         String defaultTitle = webView.getTitle();
-        titleInput.setText(!TextUtils.isEmpty(defaultTitle) ? defaultTitle : curUrl);
-        new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("收藏当前页面")
-                .setView(titleInput)
-                .setPositiveButton("保存", (d, w) -> {
-                    String t = titleInput.getText().toString().trim();
-                    currentSite.bookmarks.add(new SiteConfig.Bookmark(TextUtils.isEmpty(t) ? curUrl : t, curUrl));
-                    store.upsertSite(currentSite);
-                    Toast.makeText(this, "已加入书签", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        EditText titleInput = TgUi.createInput(this, dark, "输入书签标题",
+                !TextUtils.isEmpty(defaultTitle) ? defaultTitle : curUrl,
+                InputType.TYPE_CLASS_TEXT, false);
+        dlg.content.addView(titleInput);
+
+        Button cancelBtn = TgUi.createPillButton(this, dark, "取消", TgUi.BTN_NEUTRAL);
+        cancelBtn.setOnClickListener(v -> dlg.dismiss());
+        Button saveBtn = TgUi.createPillButton(this, dark, "保存", TgUi.BTN_PRIMARY);
+        saveBtn.setOnClickListener(v -> {
+            String t = titleInput.getText().toString().trim();
+            currentSite.bookmarks.add(new SiteConfig.Bookmark(TextUtils.isEmpty(t) ? curUrl : t, curUrl));
+            store.upsertSite(currentSite);
+            Toast.makeText(this, "已加入书签", Toast.LENGTH_SHORT).show();
+            dlg.dismiss();
+        });
+        TgUi.addFooterButton(dlg, cancelBtn, 0f, 0);
+        TgUi.addFooterButton(dlg, saveBtn, 0f, 8);
+        dlg.show();
     }
 
     private void showHistoryDialog() {
@@ -1871,43 +1973,52 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "暂无浏览历史", Toast.LENGTH_SHORT).show();
             return;
         }
+        boolean dark = isDarkTheme();
         int curIdx = list.getCurrentIndex();
-        List<String> labels = new ArrayList<>();
-        final List<Integer> offsets = new ArrayList<>();
-        for (int i = list.getSize() - 1; i >= 0; i--) {
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "浏览历史", true);
+        LinearLayout card = TgUi.createCard(this, dark);
+        int size = list.getSize();
+        for (int i = size - 1; i >= 0; i--) {
             WebHistoryItem item = list.getItemAtIndex(i);
-            String mark = (i == curIdx) ? "● " : "   ";
+            int step = i - curIdx;
+            boolean active = (i == curIdx);
             String t = !TextUtils.isEmpty(item.getTitle()) ? item.getTitle() : item.getUrl();
-            labels.add(mark + t);
-            offsets.add(i - curIdx);
+            TgUi.addRadioRow(card, dark, t, active ? "当前页面" : item.getUrl(),
+                    active, i == 0, () -> {
+                        sheet.dismiss();
+                        if (step != 0 && webView.canGoBackOrForward(step)) {
+                            webView.goBackOrForward(step);
+                        }
+                    });
         }
-        new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("浏览历史")
-                .setItems(labels.toArray(new String[0]), (d, which) -> {
-                    int step = offsets.get(which);
-                    if (step != 0 && webView.canGoBackOrForward(step)) {
-                        webView.goBackOrForward(step);
-                    }
-                })
-                .show();
+        sheet.content.addView(card);
+        sheet.show();
     }
 
     private void showZoomDialog() {
         if (currentSite == null) return;
+        boolean dark = isDarkTheme();
         final int[] levels = new int[]{75, 85, 100, 115, 130, 150};
         String[] labels = new String[]{"75%", "85%", "100%（默认）", "115%", "130%", "150%"};
-        new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("网页缩放比例")
-                .setItems(labels, (d, which) -> {
-                    currentSite.zoomPercent = levels[which];
-                    store.upsertSite(currentSite);
-                    applySiteConfig(currentSite);
-                    Toast.makeText(this, "已设为 " + levels[which] + "%", Toast.LENGTH_SHORT).show();
-                })
-                .show();
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "网页缩放比例", true);
+        LinearLayout card = TgUi.createCard(this, dark);
+        for (int i = 0; i < levels.length; i++) {
+            final int level = levels[i];
+            TgUi.addRadioRow(card, dark, labels[i], "", currentSite.zoomPercent == level,
+                    i == levels.length - 1, () -> {
+                        currentSite.zoomPercent = level;
+                        store.upsertSite(currentSite);
+                        applySiteConfig(currentSite);
+                        sheet.dismiss();
+                        Toast.makeText(this, "已设为 " + level + "%", Toast.LENGTH_SHORT).show();
+                    });
+        }
+        sheet.content.addView(card);
+        sheet.show();
     }
 
     private void showDebugLogDialog() {
+        boolean dark = isDarkTheme();
         String content;
         if (debugLogs.isEmpty()) {
             content = "暂无报错或警告日志。";
@@ -1918,29 +2029,36 @@ public class MainActivity extends Activity {
             }
             content = sb.toString();
         }
-        ScrollView scroll = new ScrollView(this);
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "调试日志", true);
+        LinearLayout card = TgUi.createCard(this, dark);
         TextView tv = new TextView(this);
         tv.setText(content);
         tv.setTextSize(11);
         tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextColor(TgUi.textPrimary(dark));
         tv.setTextIsSelectable(true);
-        int pad = dp(16);
+        int pad = dp(14);
         tv.setPadding(pad, pad, pad, pad);
-        scroll.addView(tv);
+        card.addView(tv);
+        sheet.content.addView(card);
 
-        new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("调试日志")
-                .setView(scroll)
-                .setPositiveButton("复制全部", (d, w) -> {
-                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cm != null) {
-                        cm.setPrimaryClip(ClipData.newPlainText("logs", content));
-                        Toast.makeText(this, "已复制日志", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNeutralButton("清空", (d, w) -> debugLogs.clear())
-                .setNegativeButton("关闭", null)
-                .show();
+        Button clearBtn = TgUi.createPillButton(this, dark, "清空", TgUi.BTN_DANGER);
+        clearBtn.setOnClickListener(v -> {
+            debugLogs.clear();
+            sheet.dismiss();
+            Toast.makeText(this, "已清空日志", Toast.LENGTH_SHORT).show();
+        });
+        Button copyBtn = TgUi.createPillButton(this, dark, "复制全部", TgUi.BTN_PRIMARY);
+        copyBtn.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("logs", content));
+                Toast.makeText(this, "已复制日志", Toast.LENGTH_SHORT).show();
+            }
+        });
+        TgUi.addFooterButton(sheet, clearBtn, 1f, 0);
+        TgUi.addFooterButton(sheet, copyBtn, 1f, 10);
+        sheet.show();
     }
 
     private void appendLog(String tag, String msg) {
@@ -1952,15 +2070,21 @@ public class MainActivity extends Activity {
     }
 
     private void showLogoutConfirmDialog() {
-        String[] choices = new String[]{
-                "仅退出登录（保留当前网址，重新登录）",
-                "清空当前站点网址与登录状态（重新输入网站）"
-        };
-        new AlertDialog.Builder(this, dialogTheme())
-                .setTitle("退出当前站点")
-                .setItems(choices, (dialog, which) -> clearWebSession(which == 1))
-                .setNegativeButton("取消", null)
-                .show();
+        boolean dark = isDarkTheme();
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "退出当前站点", true);
+        LinearLayout card = TgUi.createCard(this, dark);
+        TgUi.addActionRow(card, dark, "↪", TgUi.ICON_ORANGE, "仅退出登录",
+                "", false, false, false, () -> {
+                    sheet.dismiss();
+                    clearWebSession(false);
+                });
+        TgUi.addActionRow(card, dark, "✕", TgUi.ICON_RED, "清空网址与登录状态",
+                "", true, false, true, () -> {
+                    sheet.dismiss();
+                    clearWebSession(true);
+                });
+        sheet.content.addView(card);
+        sheet.show();
     }
 
     private void clearWebSession(boolean resetServerUrl) {
