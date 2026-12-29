@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_preferences"
+        android:shortcutId="open_settings"
+        android:shortcutShortLabel="@string/shortcut_settings">
+        <intent
+            android:action="com.museconnect.shell.ACTION_SETTINGS"
+            android:targetClass="com.museconnect.shell.MainActivity"
+            android:targetPackage="com.museconnect.shell" />
+    </shortcut>
+</shortcuts>

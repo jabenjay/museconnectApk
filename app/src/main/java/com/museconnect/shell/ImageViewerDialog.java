@@ -1,0 +1,597 @@
+package com.museconnect.shell;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.app.DownloadManager;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.text.TextUtils;
+import android.view.GestureDetector;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.URLUtil;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+
+public class ImageViewerDialog extends Dialog {
+
+    private final Activity activity;
+    private final String imageUrl;
+    private final String userAgent;
+    private final String referer;
+    private final boolean ignoreSsl;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private ZoomableImageView imageView;
+    private ProgressBar loadingBar;
+    private TextView errorView;
+
+    private volatile byte[] rawBytes;
+    private volatile String contentType = "image/webp";
+    private volatile Bitmap decodedBitmap;
+    private volatile boolean dismissed = false;
+
+    public ImageViewerDialog(Activity activity, String imageUrl, String userAgent,
+                             String referer, boolean ignoreSsl) {
+        super(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        this.activity = activity;
+        this.imageUrl = imageUrl;
+        this.userAgent = userAgent;
+        this.referer = referer;
+        this.ignoreSsl = ignoreSsl;
+        initUi();
+        fetchImage();
+    }
+
+    private void initUi() {
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        Window window = getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                window.setAttributes(lp);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.setDecorFitsSystemWindows(false);
+                WindowInsetsController c = window.getInsetsController();
+                if (c != null) {
+                    c.hide(WindowInsets.Type.systemBars());
+                    c.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    );
+                }
+            } else {
+                window.getDecorView().setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                );
+            }
+        }
+
+        FrameLayout root = new FrameLayout(activity);
+        root.setBackgroundColor(Color.BLACK);
+
+        imageView = new ZoomableImageView(activity);
+        imageView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        imageView.setCallbacks(this::dismiss, this::showActionsMenu);
+        root.addView(imageView);
+
+        loadingBar = new ProgressBar(activity);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+        );
+        root.addView(loadingBar, lp);
+
+        errorView = new TextView(activity);
+        errorView.setTextColor(Color.WHITE);
+        errorView.setTextSize(14);
+        errorView.setGravity(Gravity.CENTER);
+        errorView.setVisibility(View.GONE);
+        errorView.setPadding(48, 48, 48, 48);
+        errorView.setOnClickListener(v -> showActionsMenu());
+        root.addView(errorView, lp);
+
+        TextView hint = new TextView(activity);
+        hint.setText("轻触关闭 · 双指缩放 · 长按更多选项");
+        hint.setTextColor(Color.argb(170, 255, 255, 255));
+        hint.setTextSize(11);
+        hint.setPadding(24, 10, 24, 10);
+        FrameLayout.LayoutParams hintLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+        );
+        hintLp.bottomMargin = Math.round(28 * activity.getResources().getDisplayMetrics().density);
+        root.addView(hint, hintLp);
+
+        setContentView(root);
+        setOnDismissListener(d -> {
+            dismissed = true;
+            imageView.setImageBitmap(null);
+            if (decodedBitmap != null && !decodedBitmap.isRecycled()) {
+                decodedBitmap.recycle();
+                decodedBitmap = null;
+            }
+        });
+    }
+
+    private void fetchImage() {
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(imageUrl);
+                conn = (HttpURLConnection) url.openConnection();
+                if (ignoreSsl && conn instanceof HttpsURLConnection) {
+                    applyTrustAllSsl((HttpsURLConnection) conn);
+                }
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                String cookies = CookieManager.getInstance().getCookie(imageUrl);
+                if (!TextUtils.isEmpty(cookies)) {
+                    conn.setRequestProperty("Cookie", cookies);
+                }
+                if (!TextUtils.isEmpty(userAgent)) {
+                    conn.setRequestProperty("User-Agent", userAgent);
+                }
+                if (!TextUtils.isEmpty(referer)) {
+                    conn.setRequestProperty("Referer", referer);
+                }
+                conn.connect();
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    throw new RuntimeException("HTTP " + code);
+                }
+                String ct = conn.getContentType();
+                if (!TextUtils.isEmpty(ct)) {
+                    contentType = ct.split(";")[0].trim().toLowerCase();
+                }
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                try (InputStream is = conn.getInputStream()) {
+                    int n;
+                    while ((n = is.read(buf)) != -1) {
+                        bos.write(buf, 0, n);
+                    }
+                }
+                byte[] data = bos.toByteArray();
+                Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
+                if (bmp == null) {
+                    throw new RuntimeException("无法解码图片");
+                }
+                rawBytes = data;
+                if (dismissed) {
+                    bmp.recycle();
+                    return;
+                }
+                mainHandler.post(() -> {
+                    if (dismissed) {
+                        bmp.recycle();
+                        return;
+                    }
+                    decodedBitmap = bmp;
+                    loadingBar.setVisibility(View.GONE);
+                    imageView.setBitmap(bmp);
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> {
+                    if (dismissed) return;
+                    loadingBar.setVisibility(View.GONE);
+                    errorView.setText("图片加载失败：" + e.getMessage() + "\n点击此处可尝试直接下载");
+                    errorView.setVisibility(View.VISIBLE);
+                });
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private void showActionsMenu() {
+        String[] options = new String[]{
+                "复制图片",
+                "下载图片到相册",
+                "在浏览器中打开",
+                "复制图片链接"
+        };
+        new AlertDialog.Builder(activity)
+                .setItems(options, (dialog, which) -> {
+                    switch (which) {
+                        case 0:
+                            copyImageToClipboard();
+                            break;
+                        case 1:
+                            saveImageToGallery();
+                            break;
+                        case 2:
+                            try {
+                                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(imageUrl)));
+                            } catch (ActivityNotFoundException ignored) {
+                            }
+                            break;
+                        case 3:
+                            ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (cm != null) {
+                                cm.setPrimaryClip(ClipData.newPlainText("image_url", imageUrl));
+                                Toast.makeText(activity, "已复制图片链接", Toast.LENGTH_SHORT).show();
+                            }
+                            break;
+                    }
+                })
+                .show();
+    }
+
+    private void copyImageToClipboard() {
+        if (decodedBitmap == null && rawBytes == null) {
+            Toast.makeText(activity, "图片尚未加载完成", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new Thread(() -> {
+            try {
+                File dir = new File(activity.getCacheDir(), ImageContentProvider.CACHE_SUBDIR);
+                if (!dir.exists() && !dir.mkdirs()) {
+                    throw new RuntimeException("无法创建缓存目录");
+                }
+                // 清理旧缓存，仅保留最新复制的文件
+                File[] oldFiles = dir.listFiles();
+                if (oldFiles != null) {
+                    for (File f : oldFiles) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+                // 转为 PNG 保证微信/QQ/Telegram 等应用粘贴兼容性最好
+                File outFile = new File(dir, "copied_" + System.currentTimeMillis() + ".png");
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    if (decodedBitmap != null && !decodedBitmap.isRecycled()) {
+                        decodedBitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
+                    } else {
+                        fos.write(rawBytes);
+                    }
+                }
+                Uri contentUri = ImageContentProvider.getUriForFile(activity, outFile);
+                mainHandler.post(() -> {
+                    ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        ClipData clip = ClipData.newUri(activity.getContentResolver(), "image", contentUri);
+                        cm.setPrimaryClip(clip);
+                        Toast.makeText(activity, "已复制图片", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Exception e) {
+                mainHandler.post(() ->
+                        Toast.makeText(activity, "复制失败：" + e.getMessage(), Toast.LENGTH_SHORT).show()
+                );
+            }
+        }).start();
+    }
+
+    private void saveImageToGallery() {
+        byte[] data = rawBytes;
+        if (data == null) {
+            fallbackDownloadManager();
+            return;
+        }
+        new Thread(() -> {
+            try {
+                String filename = resolveFilename();
+                String mime = guessMime(filename);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Images.Media.DISPLAY_NAME, filename);
+                    values.put(MediaStore.Images.Media.MIME_TYPE, mime);
+                    values.put(MediaStore.Images.Media.RELATIVE_PATH,
+                            Environment.DIRECTORY_PICTURES + "/MuseConnect");
+                    ContentResolver resolver = activity.getContentResolver();
+                    Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) {
+                        throw new RuntimeException("创建相册文件失败");
+                    }
+                    try (OutputStream os = resolver.openOutputStream(uri)) {
+                        if (os == null) throw new RuntimeException("无法写入文件");
+                        os.write(data);
+                    }
+                } else {
+                    File pubDir = new File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                            "MuseConnect"
+                    );
+                    if (!pubDir.exists() && !pubDir.mkdirs()) {
+                        throw new RuntimeException("无法创建相册目录");
+                    }
+                    File outFile = new File(pubDir, filename);
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        fos.write(data);
+                    }
+                    activity.sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(outFile)));
+                }
+                mainHandler.post(() ->
+                        Toast.makeText(activity, "已保存到相册/MuseConnect：" + filename, Toast.LENGTH_SHORT).show()
+                );
+            } catch (Exception e) {
+                mainHandler.post(this::fallbackDownloadManager);
+            }
+        }).start();
+    }
+
+    private void fallbackDownloadManager() {
+        try {
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(imageUrl));
+            String cookies = CookieManager.getInstance().getCookie(imageUrl);
+            if (cookies != null) {
+                req.addRequestHeader("Cookie", cookies);
+            }
+            if (!TextUtils.isEmpty(userAgent)) {
+                req.addRequestHeader("User-Agent", userAgent);
+            }
+            String filename = resolveFilename();
+            req.setTitle(filename);
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
+            DownloadManager dm = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
+            if (dm != null) {
+                dm.enqueue(req);
+                Toast.makeText(activity, "开始下载：" + filename, Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            Toast.makeText(activity, "下载失败", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private String resolveFilename() {
+        String name = URLUtil.guessFileName(imageUrl, null, contentType);
+        if (TextUtils.isEmpty(name)) {
+            name = "muse_" + System.currentTimeMillis() + ".webp";
+        }
+        return name;
+    }
+
+    private String guessMime(String filename) {
+        String lower = filename.toLowerCase();
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".bmp")) return "image/bmp";
+        if (lower.endsWith(".avif")) return "image/avif";
+        return "image/webp";
+    }
+
+    private static void applyTrustAllSsl(HttpsURLConnection conn) {
+        try {
+            TrustManager[] tm = new TrustManager[]{
+                    new X509TrustManager() {
+                        @Override public void checkClientTrusted(X509Certificate[] c, String a) {}
+                        @Override public void checkServerTrusted(X509Certificate[] c, String a) {}
+                        @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+                    }
+            };
+            SSLContext sc = SSLContext.getInstance("TLS");
+            sc.init(null, tm, new SecureRandom());
+            conn.setSSLSocketFactory(sc.getSocketFactory());
+            conn.setHostnameVerifier((h, s) -> true);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * 零依赖支持双指缩放、拖拽、双击放大/还原、轻触关闭、长按菜单的 ImageView。
+     */
+    private static class ZoomableImageView extends ImageView {
+
+        private final Matrix matrix = new Matrix();
+        private final float[] values = new float[9];
+        private final ScaleGestureDetector scaleDetector;
+        private final GestureDetector gestureDetector;
+
+        private Bitmap bitmap;
+        private float minScale = 1f;
+        private float maxScale = 5f;
+        private float currentScale = 1f;
+        private float lastX, lastY;
+        private boolean isDragging = false;
+        private Runnable onSingleTap;
+        private Runnable onLongPress;
+
+        ZoomableImageView(Context context) {
+            super(context);
+            setScaleType(ScaleType.MATRIX);
+            scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override
+                public boolean onScale(ScaleGestureDetector detector) {
+                    if (bitmap == null) return false;
+                    float factor = detector.getScaleFactor();
+                    float target = currentScale * factor;
+                    if (target < minScale) {
+                        factor = minScale / currentScale;
+                    } else if (target > maxScale) {
+                        factor = maxScale / currentScale;
+                    }
+                    matrix.postScale(factor, factor, detector.getFocusX(), detector.getFocusY());
+                    currentScale *= factor;
+                    fixTranslation();
+                    setImageMatrix(matrix);
+                    return true;
+                }
+            });
+
+            gestureDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+                @Override
+                public boolean onSingleTapConfirmed(MotionEvent e) {
+                    if (onSingleTap != null) onSingleTap.run();
+                    return true;
+                }
+
+                @Override
+                public void onLongPress(MotionEvent e) {
+                    if (onLongPress != null) onLongPress.run();
+                }
+
+                @Override
+                public boolean onDoubleTap(MotionEvent e) {
+                    if (bitmap == null) return false;
+                    if (currentScale > minScale * 1.15f) {
+                        fitToCenter();
+                    } else {
+                        float target = Math.min(minScale * 2.5f, maxScale);
+                        float factor = target / currentScale;
+                        matrix.postScale(factor, factor, e.getX(), e.getY());
+                        currentScale = target;
+                        fixTranslation();
+                        setImageMatrix(matrix);
+                    }
+                    return true;
+                }
+            });
+        }
+
+        void setCallbacks(Runnable onSingleTap, Runnable onLongPress) {
+            this.onSingleTap = onSingleTap;
+            this.onLongPress = onLongPress;
+        }
+
+        void setBitmap(Bitmap bmp) {
+            this.bitmap = bmp;
+            setImageBitmap(bmp);
+            post(this::fitToCenter);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (bitmap != null) {
+                fitToCenter();
+            }
+        }
+
+        private void fitToCenter() {
+            if (bitmap == null || getWidth() == 0 || getHeight() == 0) return;
+            float vw = getWidth();
+            float vh = getHeight();
+            float bw = bitmap.getWidth();
+            float bh = bitmap.getHeight();
+            minScale = Math.min(vw / bw, vh / bh);
+            currentScale = minScale;
+            maxScale = Math.max(minScale * 5f, 3f);
+            float dx = (vw - bw * minScale) * 0.5f;
+            float dy = (vh - bh * minScale) * 0.5f;
+            matrix.reset();
+            matrix.postScale(minScale, minScale);
+            matrix.postTranslate(dx, dy);
+            setImageMatrix(matrix);
+        }
+
+        private void fixTranslation() {
+            if (bitmap == null) return;
+            matrix.getValues(values);
+            float tx = values[Matrix.MTRANS_X];
+            float ty = values[Matrix.MTRANS_Y];
+            float scaledW = bitmap.getWidth() * currentScale;
+            float scaledH = bitmap.getHeight() * currentScale;
+            float vw = getWidth();
+            float vh = getHeight();
+
+            float dx = 0f, dy = 0f;
+            if (scaledW <= vw) {
+                dx = (vw - scaledW) * 0.5f - tx;
+            } else if (tx > 0) {
+                dx = -tx;
+            } else if (tx + scaledW < vw) {
+                dx = vw - (tx + scaledW);
+            }
+            if (scaledH <= vh) {
+                dy = (vh - scaledH) * 0.5f - ty;
+            } else if (ty > 0) {
+                dy = -ty;
+            } else if (ty + scaledH < vh) {
+                dy = vh - (ty + scaledH);
+            }
+            matrix.postTranslate(dx, dy);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            scaleDetector.onTouchEvent(event);
+            gestureDetector.onTouchEvent(event);
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastX = event.getX();
+                    lastY = event.getY();
+                    isDragging = true;
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (isDragging && !scaleDetector.isInProgress() && event.getPointerCount() == 1
+                            && currentScale > minScale * 1.01f) {
+                        float dx = event.getX() - lastX;
+                        float dy = event.getY() - lastY;
+                        matrix.postTranslate(dx, dy);
+                        fixTranslation();
+                        setImageMatrix(matrix);
+                    }
+                    lastX = event.getX();
+                    lastY = event.getY();
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    isDragging = false;
+                    break;
+            }
+            return true;
+        }
+    }
+}
