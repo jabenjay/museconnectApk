@@ -754,7 +754,6 @@ public class ImageViewerDialog extends Dialog {
             return;
         }
 
-        loadingBar.setVisibility(View.VISIBLE);
         new Thread(() -> {
             try {
                 byte[] diskCached = readDiskCache(targetUrl);
@@ -767,6 +766,12 @@ public class ImageViewerDialog extends Dialog {
                     decodeAndShow(targetUrl, diskCached, token, slideInDir);
                     return;
                 }
+                // 仅在真正未命中本地磁盘缓存、需要联网下载时才显示转圈
+                mainHandler.post(() -> {
+                    if (!dismissed && token == requestToken) {
+                        loadingBar.setVisibility(View.VISIBLE);
+                    }
+                });
                 byte[] data = downloadImageBytes(targetUrl, token);
                 if (data == null) return;
                 decodeAndShow(targetUrl, data, token, slideInDir);
@@ -1015,8 +1020,17 @@ public class ImageViewerDialog extends Dialog {
         }
     }
 
+    private static File getPersistentCacheDir(Context context) {
+        File dir = new File(context.getFilesDir(), DISK_CACHE_DIR);
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
     private File getDiskCacheFile(String url) {
-        File dir = new File(activity.getCacheDir(), DISK_CACHE_DIR);
+        File dir = getPersistentCacheDir(activity);
         if (!dir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             dir.mkdirs();
@@ -1037,7 +1051,15 @@ public class ImageViewerDialog extends Dialog {
     private byte[] readDiskCache(String url) {
         try {
             File f = getDiskCacheFile(url);
-            if (!f.exists() || f.length() <= 0) return null;
+            if (!f.exists() || f.length() <= 0) {
+                // 兼容读取旧版 getCacheDir() 中的缓存文件并迁移至持久化目录
+                File legacy = new File(new File(activity.getCacheDir(), DISK_CACHE_DIR), f.getName());
+                if (legacy.exists() && legacy.length() > 0) {
+                    f = legacy;
+                } else {
+                    return null;
+                }
+            }
             //noinspection ResultOfMethodCallIgnored
             f.setLastModified(System.currentTimeMillis());
             ByteArrayOutputStream bos = new ByteArrayOutputStream((int) Math.min(f.length(), 2 * 1024 * 1024));
@@ -1090,7 +1112,7 @@ public class ImageViewerDialog extends Dialog {
     }
 
     public static long getDiskCacheSizeBytes(Context context) {
-        File dir = new File(context.getCacheDir(), DISK_CACHE_DIR);
+        File dir = getPersistentCacheDir(context);
         if (!dir.exists()) return 0L;
         File[] files = dir.listFiles();
         if (files == null) return 0L;
@@ -1100,19 +1122,24 @@ public class ImageViewerDialog extends Dialog {
     }
 
     public static void trimDiskCacheNow(Context context, long maxBytes) {
-        File dir = new File(context.getCacheDir(), DISK_CACHE_DIR);
+        File dir = getPersistentCacheDir(context);
         trimDiskCacheDir(dir, maxBytes);
     }
 
     public static void clearAllCache(Context context) {
         MEMORY_CACHE.clear();
         MIME_CACHE.clear();
-        File dir = new File(context.getCacheDir(), DISK_CACHE_DIR);
-        File[] files = dir.listFiles();
-        if (files != null) {
-            for (File f : files) {
-                //noinspection ResultOfMethodCallIgnored
-                f.delete();
+        File[] dirs = new File[]{
+                getPersistentCacheDir(context),
+                new File(context.getCacheDir(), DISK_CACHE_DIR)
+        };
+        for (File dir : dirs) {
+            File[] files = dir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
             }
         }
     }

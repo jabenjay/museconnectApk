@@ -1529,7 +1529,7 @@ public class MainActivity extends Activity {
                 + "    seen[u]=1; list.push(u);"
                 + "  }"
                 + "  for(var k=0;k<domList.length;k++){ list.push(domList[k]); }"
-                + "  if(list.length>200){ list=list.slice(list.length-200); }"
+                + "  if(list.length>400){ list=list.slice(list.length-400); }"
                 + "  __museSeenMap[key]=list;"
                 + "  try{ localStorage.setItem('__muse_seen_imgs_'+key, JSON.stringify(list)); }catch(e){}"
                 + "  return list;"
