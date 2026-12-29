@@ -810,7 +810,7 @@ public class MainActivity extends Activity {
                 + "var id='muse-telegram-theme';"
                 + "var el=document.getElementById(id);"
                 + "if(!el){el=document.createElement('style');el.id=id;(document.head||document.documentElement).appendChild(el);}"
-                + "var target="" + css + "";"
+                + "var target=\"" + css + "\";"
                 + "if(el.textContent!==target){el.textContent=target;}"
                 + "})();";
         view.evaluateJavascript(js, null);

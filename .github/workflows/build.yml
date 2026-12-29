@@ -1,9 +1,6 @@
 name: Build MuseConnect APK
 
 on:
-  push:
-    branches: [ main, master ]
-    tags: [ "v*" ]
   workflow_dispatch:
 
 permissions:

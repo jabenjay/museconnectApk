@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+- **修复 `MainActivity.java` 第 813 行字符串转义编译错误**（`var target=\"` 之前漏了反斜杠导致 `compileReleaseJavaWithJavac` 报 `';' expected`）。
+- **取消 GitHub Actions 自动构建**：移除 `push` 触发器，仅保留手动触发（`workflow_dispatch`），需要打包时在 GitHub Actions 页面点击 **Run workflow** 即可。
+
 ## 1.2.0
 - **按 Telegram Web A 官方源码 1:1 令牌重构手机端群聊布局**（基于 `Ajaxy/telegram-tt` 的 `DESIGN.md` / `Message.scss` / `_variables.scss` / `_composer-primitives.scss` 与 `znc15/MuseConnect` 官方 `group-chat.css` 类名，可在设置中通过「Telegram 风格聊天布局」一键开关）：
   - **顶部单排导航栏**：精确 `--middle-header-height: 48px`、`gap: 8px`，模式下拉框改为圆角胶囊样式，设置按钮改为圆形图标。
