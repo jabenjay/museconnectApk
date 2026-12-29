@@ -10,3 +10,5 @@
 -keep class com.museconnect.shell.SiteStore { *; }
 -keep class com.museconnect.shell.UpdateChecker { *; }
 -keep class com.museconnect.shell.KeepAliveService { *; }
+-keep class com.museconnect.shell.MainActivity$ShellBridge { *; }
+-keep class com.museconnect.shell.ImageViewerDialog { *; }

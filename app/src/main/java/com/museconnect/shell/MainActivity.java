@@ -67,6 +67,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
+import org.json.JSONArray;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -825,6 +826,10 @@ public class MainActivity extends Activity {
                 + ".gc-send svg{color:#FFFFFF!important;stroke:#FFFFFF!important;}"
                 + ".gc-composer-note{display:none!important;}"
                 + ".gc-draft-files{padding:0 4px!important;margin-bottom:5px!important;}"
+                + ".gc-mention-popover{border-radius:14px!important;left:8px!important;right:8px!important;}"
+                + ".gc-mention-option{flex-wrap:nowrap!important;min-height:36px!important;padding:5px 8px!important;gap:8px!important;}"
+                + ".gc-mention-option>*:not(small){flex:0 0 auto!important;white-space:nowrap!important;}"
+                + ".gc-mention-option small{flex:1 1 0px!important;min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;text-align:right!important;}"
                 + ".gc-thinking-row{"
                 + "align-self:flex-start!important;padding:3px 10px!important;border-radius:999px!important;"
                 + "background:var(--tg-bubble-in)!important;color:var(--tg-meta)!important;box-shadow:var(--tg-shadow)!important;"
@@ -997,19 +1002,41 @@ public class MainActivity extends Activity {
                 + "if(window.__museImgHooked) return;"
                 + "window.__museImgHooked = true;"
                 + "var imgRe = /\\.(webp|png|jpe?g|gif|bmp|avif|heic)(\\?|#|$)/i;"
+                + "function collectImgs(){"
+                + "  var list=[]; var seen={};"
+                + "  var imgs=document.querySelectorAll('img');"
+                + "  for(var i=0;i<imgs.length;i++){"
+                + "    var im=imgs[i];"
+                + "    var s=im.currentSrc||im.src||'';"
+                + "    if(!s || !/^https?:\\/\\//i.test(s)) continue;"
+                + "    if(im.naturalWidth<=80 || im.naturalHeight<=80) continue;"
+                + "    if(seen[s]) continue; seen[s]=1; list.push(s);"
+                + "  }"
+                + "  return list;"
+                + "}"
+                + "function openWithGallery(targetUrl){"
+                + "  var list=collectImgs();"
+                + "  var idx=list.indexOf(targetUrl);"
+                + "  if(idx<0){ list.push(targetUrl); idx=list.length-1; }"
+                + "  if(window.MuseImageBridge.openGallery){"
+                + "    window.MuseImageBridge.openGallery(JSON.stringify(list), idx);"
+                + "  } else {"
+                + "    window.MuseImageBridge.openImage(targetUrl);"
+                + "  }"
+                + "}"
                 + "document.addEventListener('click', function(e){"
                 + "  var t = e.target;"
                 + "  var a = t && t.closest ? t.closest('a[href]') : null;"
                 + "  if(a && a.href && imgRe.test(a.href)){"
                 + "    e.preventDefault(); e.stopPropagation();"
-                + "    window.MuseImageBridge.openImage(a.href);"
+                + "    openWithGallery(a.href);"
                 + "    return;"
                 + "  }"
                 + "  if(t && t.tagName === 'IMG'){"
                 + "    var src = t.currentSrc || t.src || '';"
                 + "    if(src && /^https?:\\/\\//i.test(src) && t.naturalWidth > 80 && t.naturalHeight > 80){"
                 + "      e.preventDefault(); e.stopPropagation();"
-                + "      window.MuseImageBridge.openImage(src);"
+                + "      openWithGallery(src);"
                 + "    }"
                 + "  }"
                 + "}, true);"
@@ -1984,6 +2011,22 @@ public class MainActivity extends Activity {
             if (TextUtils.isEmpty(url)) return;
             runOnUiThread(() -> openImageViewer(url));
         }
+
+        @JavascriptInterface
+        public void openGallery(String urlsJson, int index) {
+            if (TextUtils.isEmpty(urlsJson)) return;
+            ArrayList<String> list = new ArrayList<>();
+            try {
+                JSONArray arr = new JSONArray(urlsJson);
+                for (int i = 0; i < arr.length(); i++) {
+                    String u = arr.optString(i, "");
+                    if (!TextUtils.isEmpty(u)) list.add(u);
+                }
+            } catch (Exception ignored) {
+            }
+            if (list.isEmpty()) return;
+            runOnUiThread(() -> openGalleryViewer(list, index));
+        }
     }
 
     private class ShellBridge {
@@ -2004,11 +2047,22 @@ public class MainActivity extends Activity {
     }
 
     private void openImageViewer(String url) {
-        if (isFinishing() || isDestroyed() || TextUtils.isEmpty(url)) return;
-        String ua = webView != null ? webView.getSettings().getUserAgentString() : "";
-        String referer = webView != null ? webView.getUrl() : (currentSite != null ? currentSite.getActiveBaseUrl() : "");
-        boolean ignoreSsl = currentSite != null && currentSite.ignoreSsl;
-        new ImageViewerDialog(this, url, ua, referer, ignoreSsl).show();
+        if (TextUtils.isEmpty(url)) return;
+        ArrayList<String> list = new ArrayList<>();
+        list.add(url);
+        openGalleryViewer(list, 0);
+    }
+
+    private void openGalleryViewer(ArrayList<String> urls, int startIndex) {
+        if (isFinishing() || isDestroyed() || urls == null || urls.isEmpty()) return;
+        try {
+            String ua = webView != null ? webView.getSettings().getUserAgentString() : "";
+            String referer = webView != null ? webView.getUrl() : (currentSite != null ? currentSite.getActiveBaseUrl() : "");
+            boolean ignoreSsl = currentSite != null && currentSite.ignoreSsl;
+            new ImageViewerDialog(this, urls, startIndex, ua, referer, ignoreSsl).show();
+        } catch (Throwable e) {
+            Toast.makeText(this, "打开图片失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private boolean isImageUrl(String url) {

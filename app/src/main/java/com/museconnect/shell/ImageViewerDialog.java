@@ -16,6 +16,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -27,7 +28,9 @@ import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -50,6 +53,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
@@ -58,38 +66,152 @@ import javax.net.ssl.X509TrustManager;
 public class ImageViewerDialog extends Dialog {
 
     private final Activity activity;
-    private final String imageUrl;
+    private final List<String> imageUrls;
+    private int currentIndex;
     private final String userAgent;
     private final String referer;
     private final boolean ignoreSsl;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private FrameLayout rootLayout;
     private ZoomableImageView imageView;
     private ProgressBar loadingBar;
     private TextView errorView;
+    private TextView counterView;
+
+    private final Map<String, byte[]> byteCache = Collections.synchronizedMap(
+            new LinkedHashMap<String, byte[]>(12, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, byte[]> eldest) {
+                    return size() > 12;
+                }
+            }
+    );
+    private final Map<String, String> mimeCache = Collections.synchronizedMap(new LinkedHashMap<>());
 
     private volatile byte[] rawBytes;
     private volatile String contentType = "image/webp";
     private volatile Bitmap decodedBitmap;
     private volatile boolean dismissed = false;
+    private volatile int requestToken = 0;
 
     public ImageViewerDialog(Activity activity, String imageUrl, String userAgent,
                              String referer, boolean ignoreSsl) {
+        this(activity, Collections.singletonList(imageUrl), 0, userAgent, referer, ignoreSsl);
+    }
+
+    public ImageViewerDialog(Activity activity, List<String> urls, int startIndex,
+                             String userAgent, String referer, boolean ignoreSsl) {
         super(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         this.activity = activity;
-        this.imageUrl = imageUrl;
+        this.imageUrls = new ArrayList<>();
+        if (urls != null) {
+            for (String u : urls) {
+                if (!TextUtils.isEmpty(u)) {
+                    this.imageUrls.add(u);
+                }
+            }
+        }
+        if (this.imageUrls.isEmpty()) {
+            this.currentIndex = 0;
+        } else {
+            this.currentIndex = Math.max(0, Math.min(startIndex, this.imageUrls.size() - 1));
+        }
         this.userAgent = userAgent;
         this.referer = referer;
         this.ignoreSsl = ignoreSsl;
         initUi();
-        fetchImage();
+    }
+
+    private String getCurrentUrl() {
+        if (imageUrls.isEmpty()) return "";
+        return imageUrls.get(currentIndex);
     }
 
     private void initUi() {
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        try {
+            requestWindowFeature(Window.FEATURE_NO_TITLE);
+        } catch (Exception ignored) {
+        }
+
+        rootLayout = new FrameLayout(activity);
+        rootLayout.setBackgroundColor(Color.BLACK);
+
+        imageView = new ZoomableImageView(activity);
+        imageView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        imageView.setCallbacks(
+                this::safeDismiss,
+                this::showActionsMenu,
+                () -> switchBy(1),
+                () -> switchBy(-1),
+                this::updateDragFade
+        );
+        rootLayout.addView(imageView);
+
+        loadingBar = new ProgressBar(activity);
+        FrameLayout.LayoutParams centerLp1 = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+        );
+        rootLayout.addView(loadingBar, centerLp1);
+
+        errorView = new TextView(activity);
+        errorView.setTextColor(Color.WHITE);
+        errorView.setTextSize(14);
+        errorView.setGravity(Gravity.CENTER);
+        errorView.setVisibility(View.GONE);
+        errorView.setPadding(48, 48, 48, 48);
+        errorView.setOnClickListener(v -> showActionsMenu());
+        FrameLayout.LayoutParams centerLp2 = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+        );
+        rootLayout.addView(errorView, centerLp2);
+
+        float density = activity.getResources().getDisplayMetrics().density;
+
+        counterView = new TextView(activity);
+        counterView.setTextColor(Color.WHITE);
+        counterView.setTextSize(13);
+        counterView.setPadding(Math.round(12 * density), Math.round(5 * density),
+                Math.round(12 * density), Math.round(5 * density));
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(Color.argb(120, 0, 0, 0));
+        pillBg.setCornerRadius(999f);
+        counterView.setBackground(pillBg);
+        FrameLayout.LayoutParams counterLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL
+        );
+        counterLp.topMargin = Math.round(44 * density);
+        rootLayout.addView(counterView, counterLp);
+        updateCounter();
+
+        TextView hint = new TextView(activity);
+        hint.setText("左右滑切图 · 上下滑关闭 · 双指/双击缩放 · 长按菜单");
+        hint.setTextColor(Color.argb(165, 255, 255, 255));
+        hint.setTextSize(11);
+        hint.setPadding(24, 10, 24, 10);
+        FrameLayout.LayoutParams hintLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+        );
+        hintLp.bottomMargin = Math.round(28 * density);
+        rootLayout.addView(hint, hintLp);
+
+        // 先设置内容视图，避免 Android 11+ 在 decor 未安装前调用 getInsetsController() 闪退
+        setContentView(rootLayout);
+
         Window window = getWindow();
         if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 WindowManager.LayoutParams lp = window.getAttributes();
@@ -97,6 +219,31 @@ public class ImageViewerDialog extends Dialog {
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
                 window.setAttributes(lp);
             }
+        }
+
+        setOnDismissListener(d -> {
+            dismissed = true;
+            requestToken++;
+            if (imageView != null) {
+                imageView.setImageBitmap(null);
+            }
+            recycleCurrentBitmap();
+        });
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        applyFullscreenBars();
+        if (!imageUrls.isEmpty() && decodedBitmap == null) {
+            fetchCurrentImage();
+        }
+    }
+
+    private void applyFullscreenBars() {
+        Window window = getWindow();
+        if (window == null) return;
+        try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 window.setDecorFitsSystemWindows(false);
                 WindowInsetsController c = window.getInsetsController();
@@ -116,65 +263,92 @@ public class ImageViewerDialog extends Dialog {
                                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 );
             }
+        } catch (Throwable ignored) {
         }
-
-        FrameLayout root = new FrameLayout(activity);
-        root.setBackgroundColor(Color.BLACK);
-
-        imageView = new ZoomableImageView(activity);
-        imageView.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-        ));
-        imageView.setCallbacks(this::dismiss, this::showActionsMenu);
-        root.addView(imageView);
-
-        loadingBar = new ProgressBar(activity);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-        );
-        root.addView(loadingBar, lp);
-
-        errorView = new TextView(activity);
-        errorView.setTextColor(Color.WHITE);
-        errorView.setTextSize(14);
-        errorView.setGravity(Gravity.CENTER);
-        errorView.setVisibility(View.GONE);
-        errorView.setPadding(48, 48, 48, 48);
-        errorView.setOnClickListener(v -> showActionsMenu());
-        root.addView(errorView, lp);
-
-        TextView hint = new TextView(activity);
-        hint.setText("轻触关闭 · 双指缩放 · 长按更多选项");
-        hint.setTextColor(Color.argb(170, 255, 255, 255));
-        hint.setTextSize(11);
-        hint.setPadding(24, 10, 24, 10);
-        FrameLayout.LayoutParams hintLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
-        );
-        hintLp.bottomMargin = Math.round(28 * activity.getResources().getDisplayMetrics().density);
-        root.addView(hint, hintLp);
-
-        setContentView(root);
-        setOnDismissListener(d -> {
-            dismissed = true;
-            imageView.setImageBitmap(null);
-            if (decodedBitmap != null && !decodedBitmap.isRecycled()) {
-                decodedBitmap.recycle();
-                decodedBitmap = null;
-            }
-        });
     }
 
-    private void fetchImage() {
+    private void safeDismiss() {
+        try {
+            if (!dismissed && isShowing()) {
+                dismiss();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void updateDragFade(float fraction) {
+        if (rootLayout == null) return;
+        float clamped = Math.max(0f, Math.min(1f, fraction));
+        int alpha = Math.round(255f * (1f - clamped * 0.72f));
+        rootLayout.setBackgroundColor(Color.argb(alpha, 0, 0, 0));
+    }
+
+    private void updateCounter() {
+        if (counterView == null) return;
+        if (imageUrls.size() <= 1) {
+            counterView.setVisibility(View.GONE);
+        } else {
+            counterView.setVisibility(View.VISIBLE);
+            counterView.setText((currentIndex + 1) + " / " + imageUrls.size());
+        }
+    }
+
+    private void switchBy(int delta) {
+        if (imageUrls.size() <= 1) {
+            Toast.makeText(activity, "只有这一张图片", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int next = currentIndex + delta;
+        if (next < 0) {
+            Toast.makeText(activity, "已经是第一张", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (next >= imageUrls.size()) {
+            Toast.makeText(activity, "已经是最后一张", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        currentIndex = next;
+        updateCounter();
+        imageView.setTranslationX(0f);
+        imageView.setTranslationY(0f);
+        rootLayout.setBackgroundColor(Color.BLACK);
+        fetchCurrentImage();
+    }
+
+    private void recycleCurrentBitmap() {
+        Bitmap old = decodedBitmap;
+        decodedBitmap = null;
+        if (old != null && !old.isRecycled()) {
+            old.recycle();
+        }
+    }
+
+    private void fetchCurrentImage() {
+        final String targetUrl = getCurrentUrl();
+        if (TextUtils.isEmpty(targetUrl)) return;
+        final int token = ++requestToken;
+
+        errorView.setVisibility(View.GONE);
+        imageView.setBitmap(null);
+        recycleCurrentBitmap();
+        rawBytes = null;
+
+        byte[] cached = byteCache.get(targetUrl);
+        if (cached != null) {
+            String cachedMime = mimeCache.get(targetUrl);
+            if (!TextUtils.isEmpty(cachedMime)) {
+                contentType = cachedMime;
+            }
+            loadingBar.setVisibility(View.VISIBLE);
+            new Thread(() -> decodeAndShow(cached, token)).start();
+            return;
+        }
+
+        loadingBar.setVisibility(View.VISIBLE);
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
-                URL url = new URL(imageUrl);
+                URL url = new URL(targetUrl);
                 conn = (HttpURLConnection) url.openConnection();
                 if (ignoreSsl && conn instanceof HttpsURLConnection) {
                     applyTrustAllSsl((HttpsURLConnection) conn);
@@ -182,7 +356,7 @@ public class ImageViewerDialog extends Dialog {
                 conn.setInstanceFollowRedirects(true);
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(20000);
-                String cookies = CookieManager.getInstance().getCookie(imageUrl);
+                String cookies = CookieManager.getInstance().getCookie(targetUrl);
                 if (!TextUtils.isEmpty(cookies)) {
                     conn.setRequestProperty("Cookie", cookies);
                 }
@@ -198,8 +372,9 @@ public class ImageViewerDialog extends Dialog {
                     throw new RuntimeException("HTTP " + code);
                 }
                 String ct = conn.getContentType();
+                String mime = "image/webp";
                 if (!TextUtils.isEmpty(ct)) {
-                    contentType = ct.split(";")[0].trim().toLowerCase();
+                    mime = ct.split(";")[0].trim().toLowerCase();
                 }
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
                 byte[] buf = new byte[8192];
@@ -207,43 +382,82 @@ public class ImageViewerDialog extends Dialog {
                     int n;
                     while ((n = is.read(buf)) != -1) {
                         bos.write(buf, 0, n);
+                        if (dismissed || token != requestToken) {
+                            return;
+                        }
                     }
                 }
                 byte[] data = bos.toByteArray();
-                Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
-                if (bmp == null) {
-                    throw new RuntimeException("无法解码图片");
+                byteCache.put(targetUrl, data);
+                mimeCache.put(targetUrl, mime);
+                if (token == requestToken) {
+                    contentType = mime;
                 }
-                rawBytes = data;
-                if (dismissed) {
-                    bmp.recycle();
-                    return;
-                }
+                decodeAndShow(data, token);
+            } catch (Throwable e) {
                 mainHandler.post(() -> {
-                    if (dismissed) {
-                        bmp.recycle();
-                        return;
-                    }
-                    decodedBitmap = bmp;
-                    loadingBar.setVisibility(View.GONE);
-                    imageView.setBitmap(bmp);
-                });
-            } catch (Exception e) {
-                mainHandler.post(() -> {
-                    if (dismissed) return;
+                    if (dismissed || token != requestToken) return;
                     loadingBar.setVisibility(View.GONE);
                     errorView.setText("图片加载失败：" + e.getMessage() + "\n点击此处可尝试直接下载");
                     errorView.setVisibility(View.VISIBLE);
                 });
             } finally {
                 if (conn != null) {
-                    conn.disconnect();
+                    try {
+                        conn.disconnect();
+                    } catch (Throwable ignored) {
+                    }
                 }
             }
         }).start();
     }
 
+    private void decodeAndShow(byte[] data, int token) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+
+            int maxDim = 4096;
+            int sample = 1;
+            while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+            if (bmp == null) {
+                throw new RuntimeException("无法解码图片");
+            }
+            if (dismissed || token != requestToken) {
+                bmp.recycle();
+                return;
+            }
+            mainHandler.post(() -> {
+                if (dismissed || token != requestToken) {
+                    bmp.recycle();
+                    return;
+                }
+                rawBytes = data;
+                recycleCurrentBitmap();
+                decodedBitmap = bmp;
+                loadingBar.setVisibility(View.GONE);
+                errorView.setVisibility(View.GONE);
+                imageView.setBitmap(bmp);
+            });
+        } catch (Throwable e) {
+            mainHandler.post(() -> {
+                if (dismissed || token != requestToken) return;
+                loadingBar.setVisibility(View.GONE);
+                errorView.setText("图片解码失败：" + e.getMessage() + "\n点击此处可尝试直接下载");
+                errorView.setVisibility(View.VISIBLE);
+            });
+        }
+    }
+
     private void showActionsMenu() {
+        String currentUrl = getCurrentUrl();
+        if (TextUtils.isEmpty(currentUrl)) return;
         String[] options = new String[]{
                 "复制图片",
                 "下载图片到相册",
@@ -261,14 +475,14 @@ public class ImageViewerDialog extends Dialog {
                             break;
                         case 2:
                             try {
-                                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(imageUrl)));
+                                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)));
                             } catch (ActivityNotFoundException ignored) {
                             }
                             break;
                         case 3:
                             ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
                             if (cm != null) {
-                                cm.setPrimaryClip(ClipData.newPlainText("image_url", imageUrl));
+                                cm.setPrimaryClip(ClipData.newPlainText("image_url", currentUrl));
                                 Toast.makeText(activity, "已复制图片链接", Toast.LENGTH_SHORT).show();
                             }
                             break;
@@ -278,7 +492,9 @@ public class ImageViewerDialog extends Dialog {
     }
 
     private void copyImageToClipboard() {
-        if (decodedBitmap == null && rawBytes == null) {
+        final Bitmap bmpSnapshot = decodedBitmap;
+        final byte[] bytesSnapshot = rawBytes;
+        if (bmpSnapshot == null && bytesSnapshot == null) {
             Toast.makeText(activity, "图片尚未加载完成", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -288,7 +504,6 @@ public class ImageViewerDialog extends Dialog {
                 if (!dir.exists() && !dir.mkdirs()) {
                     throw new RuntimeException("无法创建缓存目录");
                 }
-                // 清理旧缓存，仅保留最新复制的文件
                 File[] oldFiles = dir.listFiles();
                 if (oldFiles != null) {
                     for (File f : oldFiles) {
@@ -296,13 +511,14 @@ public class ImageViewerDialog extends Dialog {
                         f.delete();
                     }
                 }
-                // 转为 PNG 保证微信/QQ/Telegram 等应用粘贴兼容性最好
                 File outFile = new File(dir, "copied_" + System.currentTimeMillis() + ".png");
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                    if (decodedBitmap != null && !decodedBitmap.isRecycled()) {
-                        decodedBitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
+                    if (bmpSnapshot != null && !bmpSnapshot.isRecycled()) {
+                        bmpSnapshot.compress(Bitmap.CompressFormat.PNG, 100, fos);
+                    } else if (bytesSnapshot != null) {
+                        fos.write(bytesSnapshot);
                     } else {
-                        fos.write(rawBytes);
+                        throw new RuntimeException("图片已释放");
                     }
                 }
                 Uri contentUri = ImageContentProvider.getUriForFile(activity, outFile);
@@ -314,7 +530,7 @@ public class ImageViewerDialog extends Dialog {
                         Toast.makeText(activity, "已复制图片", Toast.LENGTH_SHORT).show();
                     }
                 });
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 mainHandler.post(() ->
                         Toast.makeText(activity, "复制失败：" + e.getMessage(), Toast.LENGTH_SHORT).show()
                 );
@@ -323,14 +539,15 @@ public class ImageViewerDialog extends Dialog {
     }
 
     private void saveImageToGallery() {
-        byte[] data = rawBytes;
+        final byte[] data = rawBytes;
+        final String currentUrl = getCurrentUrl();
         if (data == null) {
-            fallbackDownloadManager();
+            fallbackDownloadManager(currentUrl);
             return;
         }
         new Thread(() -> {
             try {
-                String filename = resolveFilename();
+                String filename = resolveFilename(currentUrl);
                 String mime = guessMime(filename);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ContentValues values = new ContentValues();
@@ -364,23 +581,23 @@ public class ImageViewerDialog extends Dialog {
                 mainHandler.post(() ->
                         Toast.makeText(activity, "已保存到相册/MuseConnect：" + filename, Toast.LENGTH_SHORT).show()
                 );
-            } catch (Exception e) {
-                mainHandler.post(this::fallbackDownloadManager);
+            } catch (Throwable e) {
+                mainHandler.post(() -> fallbackDownloadManager(currentUrl));
             }
         }).start();
     }
 
-    private void fallbackDownloadManager() {
+    private void fallbackDownloadManager(String url) {
         try {
-            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(imageUrl));
-            String cookies = CookieManager.getInstance().getCookie(imageUrl);
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+            String cookies = CookieManager.getInstance().getCookie(url);
             if (cookies != null) {
                 req.addRequestHeader("Cookie", cookies);
             }
             if (!TextUtils.isEmpty(userAgent)) {
                 req.addRequestHeader("User-Agent", userAgent);
             }
-            String filename = resolveFilename();
+            String filename = resolveFilename(url);
             req.setTitle(filename);
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
@@ -389,13 +606,13 @@ public class ImageViewerDialog extends Dialog {
                 dm.enqueue(req);
                 Toast.makeText(activity, "开始下载：" + filename, Toast.LENGTH_SHORT).show();
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Toast.makeText(activity, "下载失败", Toast.LENGTH_SHORT).show();
         }
     }
 
-    private String resolveFilename() {
-        String name = URLUtil.guessFileName(imageUrl, null, contentType);
+    private String resolveFilename(String url) {
+        String name = URLUtil.guessFileName(url, null, contentType);
         if (TextUtils.isEmpty(name)) {
             name = "muse_" + System.currentTimeMillis() + ".webp";
         }
@@ -430,31 +647,50 @@ public class ImageViewerDialog extends Dialog {
     }
 
     /**
-     * 零依赖支持双指缩放、拖拽、双击放大/还原、轻触关闭、长按菜单的 ImageView。
+     * 零依赖图片查看控件：
+     * - 未放大时：左右滑动切上一张/下一张、上下滑动退出关闭
+     * - 放大后：双指缩放、拖拽平移、双击还原
+     * - 轻触关闭、长按弹出操作菜单
      */
     private static class ZoomableImageView extends ImageView {
+
+        interface FadeCallback {
+            void onFade(float fraction);
+        }
 
         private final Matrix matrix = new Matrix();
         private final float[] values = new float[9];
         private final ScaleGestureDetector scaleDetector;
         private final GestureDetector gestureDetector;
+        private final int touchSlop;
+        private final float density;
 
+        private VelocityTracker velocityTracker;
         private Bitmap bitmap;
         private float minScale = 1f;
         private float maxScale = 5f;
         private float currentScale = 1f;
-        private float lastX, lastY;
+        private float downX, downY, lastX, lastY;
+        private int swipeMode = 0; // 0=none, 1=horizontal(switch), 2=vertical(dismiss)
         private boolean isDragging = false;
+        private boolean multiTouchOccurred = false;
+
         private Runnable onSingleTap;
         private Runnable onLongPress;
+        private Runnable onSwipeNext;
+        private Runnable onSwipePrev;
+        private FadeCallback onFade;
 
         ZoomableImageView(Context context) {
             super(context);
             setScaleType(ScaleType.MATRIX);
+            touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+            density = context.getResources().getDisplayMetrics().density;
+
             scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 @Override
                 public boolean onScale(ScaleGestureDetector detector) {
-                    if (bitmap == null) return false;
+                    if (bitmap == null || bitmap.isRecycled()) return false;
                     float factor = detector.getScaleFactor();
                     float target = currentScale * factor;
                     if (target < minScale) {
@@ -479,12 +715,14 @@ public class ImageViewerDialog extends Dialog {
 
                 @Override
                 public void onLongPress(MotionEvent e) {
-                    if (onLongPress != null) onLongPress.run();
+                    if (swipeMode == 0 && !scaleDetector.isInProgress() && onLongPress != null) {
+                        onLongPress.run();
+                    }
                 }
 
                 @Override
                 public boolean onDoubleTap(MotionEvent e) {
-                    if (bitmap == null) return false;
+                    if (bitmap == null || bitmap.isRecycled()) return false;
                     if (currentScale > minScale * 1.15f) {
                         fitToCenter();
                     } else {
@@ -500,31 +738,40 @@ public class ImageViewerDialog extends Dialog {
             });
         }
 
-        void setCallbacks(Runnable onSingleTap, Runnable onLongPress) {
+        void setCallbacks(Runnable onSingleTap, Runnable onLongPress,
+                          Runnable onSwipeNext, Runnable onSwipePrev, FadeCallback onFade) {
             this.onSingleTap = onSingleTap;
             this.onLongPress = onLongPress;
+            this.onSwipeNext = onSwipeNext;
+            this.onSwipePrev = onSwipePrev;
+            this.onFade = onFade;
         }
 
         void setBitmap(Bitmap bmp) {
             this.bitmap = bmp;
             setImageBitmap(bmp);
-            post(this::fitToCenter);
+            setTranslationX(0f);
+            setTranslationY(0f);
+            if (bmp != null) {
+                post(this::fitToCenter);
+            }
         }
 
         @Override
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
-            if (bitmap != null) {
+            if (bitmap != null && !bitmap.isRecycled()) {
                 fitToCenter();
             }
         }
 
         private void fitToCenter() {
-            if (bitmap == null || getWidth() == 0 || getHeight() == 0) return;
+            if (bitmap == null || bitmap.isRecycled() || getWidth() == 0 || getHeight() == 0) return;
             float vw = getWidth();
             float vh = getHeight();
             float bw = bitmap.getWidth();
             float bh = bitmap.getHeight();
+            if (bw <= 0 || bh <= 0) return;
             minScale = Math.min(vw / bw, vh / bh);
             currentScale = minScale;
             maxScale = Math.max(minScale * 5f, 3f);
@@ -537,7 +784,7 @@ public class ImageViewerDialog extends Dialog {
         }
 
         private void fixTranslation() {
-            if (bitmap == null) return;
+            if (bitmap == null || bitmap.isRecycled()) return;
             matrix.getValues(values);
             float tx = values[Matrix.MTRANS_X];
             float ty = values[Matrix.MTRANS_Y];
@@ -564,31 +811,101 @@ public class ImageViewerDialog extends Dialog {
             matrix.postTranslate(dx, dy);
         }
 
+        private void resetPositionSmooth() {
+            animate().translationX(0f).translationY(0f).setDuration(180).start();
+            if (onFade != null) onFade.onFade(0f);
+        }
+
         @Override
         public boolean onTouchEvent(MotionEvent event) {
+            if (velocityTracker == null) {
+                velocityTracker = VelocityTracker.obtain();
+            }
+            velocityTracker.addMovement(event);
+
             scaleDetector.onTouchEvent(event);
             gestureDetector.onTouchEvent(event);
+
+            boolean isZoomed = currentScale > minScale * 1.05f;
+
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    lastX = event.getX();
-                    lastY = event.getY();
+                    downX = event.getX();
+                    downY = event.getY();
+                    lastX = downX;
+                    lastY = downY;
+                    swipeMode = 0;
                     isDragging = true;
+                    multiTouchOccurred = false;
                     break;
+
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    multiTouchOccurred = true;
+                    swipeMode = 0;
+                    resetPositionSmooth();
+                    break;
+
                 case MotionEvent.ACTION_MOVE:
-                    if (isDragging && !scaleDetector.isInProgress() && event.getPointerCount() == 1
-                            && currentScale > minScale * 1.01f) {
+                    if (isDragging && !scaleDetector.isInProgress() && !multiTouchOccurred
+                            && event.getPointerCount() == 1) {
                         float dx = event.getX() - lastX;
                         float dy = event.getY() - lastY;
-                        matrix.postTranslate(dx, dy);
-                        fixTranslation();
-                        setImageMatrix(matrix);
+                        if (isZoomed) {
+                            matrix.postTranslate(dx, dy);
+                            fixTranslation();
+                            setImageMatrix(matrix);
+                        } else {
+                            float totalX = event.getX() - downX;
+                            float totalY = event.getY() - downY;
+                            if (swipeMode == 0 && (Math.abs(totalX) > touchSlop || Math.abs(totalY) > touchSlop)) {
+                                swipeMode = Math.abs(totalX) >= Math.abs(totalY) ? 1 : 2;
+                            }
+                            if (swipeMode == 1) {
+                                setTranslationX(totalX);
+                            } else if (swipeMode == 2) {
+                                setTranslationY(totalY);
+                                if (onFade != null) {
+                                    onFade.onFade(Math.min(1f, Math.abs(totalY) / (260f * density)));
+                                }
+                            }
+                        }
                     }
                     lastX = event.getX();
                     lastY = event.getY();
                     break;
+
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    float totalX = event.getX() - downX;
+                    float totalY = event.getY() - downY;
+                    velocityTracker.computeCurrentVelocity(1000);
+                    float vx = velocityTracker.getXVelocity();
+                    float vy = velocityTracker.getYVelocity();
+
+                    if (!isZoomed && !multiTouchOccurred) {
+                        float hThresh = 75f * density;
+                        float vThresh = 85f * density;
+                        if (swipeMode == 1 && (Math.abs(totalX) > hThresh || Math.abs(vx) > 900f)) {
+                            if (totalX < 0 || vx < -900f) {
+                                if (onSwipeNext != null) onSwipeNext.run();
+                            } else {
+                                if (onSwipePrev != null) onSwipePrev.run();
+                            }
+                        } else if (swipeMode == 2 && (Math.abs(totalY) > vThresh || Math.abs(vy) > 900f)) {
+                            float targetY = totalY >= 0 ? getHeight() : -getHeight();
+                            animate().translationY(targetY).setDuration(160).withEndAction(() -> {
+                                if (onSingleTap != null) onSingleTap.run();
+                            }).start();
+                        } else {
+                            resetPositionSmooth();
+                        }
+                    }
+
+                    swipeMode = 0;
                     isDragging = false;
+                    multiTouchOccurred = false;
+                    velocityTracker.recycle();
+                    velocityTracker = null;
                     break;
             }
             return true;
