@@ -25,6 +25,10 @@ public class SiteStore {
     private static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
     private static final String KEY_APP_LOCK = "app_lock_enabled";
     private static final String KEY_KEEP_ALIVE = "keep_alive_enabled";
+    private static final String KEY_MAX_CACHE_MB = "max_image_cache_mb";
+    public static final int DEFAULT_MAX_CACHE_MB = 64;
+    public static final int MIN_MAX_CACHE_MB = 16;
+    public static final int MAX_MAX_CACHE_MB = 512;
 
     // 旧版字段（用于自动平滑迁移）
     private static final String LEGACY_SERVER_URL = "server_url";
@@ -196,5 +200,16 @@ public class SiteStore {
 
     public void setKeepAliveEnabled(boolean value) {
         prefs.edit().putBoolean(KEY_KEEP_ALIVE, value).apply();
+    }
+
+    // 图片磁盘缓存上限（MB），默认 64MB，达到上限后按最早访问时间滚动淘汰
+    public int getMaxCacheMb() {
+        int val = prefs.getInt(KEY_MAX_CACHE_MB, DEFAULT_MAX_CACHE_MB);
+        return Math.max(MIN_MAX_CACHE_MB, Math.min(MAX_MAX_CACHE_MB, val));
+    }
+
+    public void setMaxCacheMb(int mb) {
+        int clamped = Math.max(MIN_MAX_CACHE_MB, Math.min(MAX_MAX_CACHE_MB, mb));
+        prefs.edit().putInt(KEY_MAX_CACHE_MB, clamped).apply();
     }
 }

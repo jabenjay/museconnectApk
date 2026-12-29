@@ -62,6 +62,7 @@ import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -1285,10 +1286,83 @@ public class MainActivity extends Activity {
         }, dialog, false);
         addMenuRow(root, "调试日志", debugLogs.size() + " 条", this::showDebugLogDialog, dialog, false);
 
+        addSectionHeader(root, "存储与缓存");
+        String cacheSummary = formatBytesShort(ImageViewerDialog.getDiskCacheSizeBytes(this))
+                + " / " + store.getMaxCacheMb() + " MB";
+        addMenuRow(root, "最大图片缓存", cacheSummary, this::showCacheLimitDialog, dialog, false);
+
         addSectionHeader(root, "关于");
         addMenuRow(root, "关于与检查更新", "v" + getVersionName(), this::showAboutDialog, dialog, false);
 
         dialog.show();
+    }
+
+    private void showCacheLimitDialog() {
+        final int step = 16;
+        final int minMb = SiteStore.MIN_MAX_CACHE_MB;
+        final int maxMb = SiteStore.MAX_MAX_CACHE_MB;
+        final int maxProgress = (maxMb - minMb) / step;
+        final int currentMb = store.getMaxCacheMb();
+        final int[] selectedMb = new int[]{currentMb};
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(14), dp(22), dp(6));
+
+        TextView valueLabel = new TextView(this);
+        valueLabel.setTextSize(15);
+        valueLabel.setTextColor(colorText());
+        valueLabel.setText("上限：" + currentMb + " MB（当前已用 "
+                + formatBytesShort(ImageViewerDialog.getDiskCacheSizeBytes(this)) + "）");
+        box.addView(valueLabel);
+
+        TextView hint = new TextView(this);
+        hint.setTextSize(12);
+        hint.setTextColor(colorSubText());
+        hint.setText("达到上限后，保存新图片时自动按时间滚动清理最早的缓存。");
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintLp.topMargin = dp(4);
+        hintLp.bottomMargin = dp(12);
+        box.addView(hint, hintLp);
+
+        SeekBar seekBar = new SeekBar(this);
+        seekBar.setMax(maxProgress);
+        seekBar.setProgress(Math.max(0, Math.min(maxProgress, (currentMb - minMb) / step)));
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                selectedMb[0] = minMb + progress * step;
+                valueLabel.setText("上限：" + selectedMb[0] + " MB（当前已用 "
+                        + formatBytesShort(ImageViewerDialog.getDiskCacheSizeBytes(MainActivity.this)) + "）");
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        box.addView(seekBar);
+
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("最大图片缓存")
+                .setView(box)
+                .setPositiveButton("确定", (d, w) -> {
+                    store.setMaxCacheMb(selectedMb[0]);
+                    ImageViewerDialog.trimDiskCacheNow(this, selectedMb[0] * 1024L * 1024L);
+                    Toast.makeText(this, "已设为最大 " + selectedMb[0] + " MB", Toast.LENGTH_SHORT).show();
+                    showSettingsHomeDialog();
+                })
+                .setNeutralButton("清空缓存", (d, w) -> {
+                    ImageViewerDialog.clearAllCache(this);
+                    Toast.makeText(this, "已清空图片缓存", Toast.LENGTH_SHORT).show();
+                    showSettingsHomeDialog();
+                })
+                .setNegativeButton("取消", (d, w) -> showSettingsHomeDialog())
+                .show();
+    }
+
+    private static String formatBytesShort(long bytes) {
+        if (bytes < 1024L) return bytes + " B";
+        if (bytes < 1024L * 1024L) return String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0);
+        return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
     }
 
     private void showThemePickerDialog() {

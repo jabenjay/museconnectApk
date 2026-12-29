@@ -51,7 +51,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -79,15 +83,26 @@ public class ImageViewerDialog extends Dialog {
     private TextView errorView;
     private TextView counterView;
 
-    private final Map<String, byte[]> byteCache = Collections.synchronizedMap(
-            new LinkedHashMap<String, byte[]>(12, 0.75f, true) {
+    private static final String DISK_CACHE_DIR = "img_viewer_cache";
+    private static final int MAX_MEMORY_ITEMS = 20;
+    private static final int MAX_MEMORY_ITEM_BYTES = 6 * 1024 * 1024;
+
+    private static final Map<String, byte[]> MEMORY_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<String, byte[]>(MAX_MEMORY_ITEMS, 0.75f, true) {
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<String, byte[]> eldest) {
-                    return size() > 12;
+                    return size() > MAX_MEMORY_ITEMS;
                 }
             }
     );
-    private final Map<String, String> mimeCache = Collections.synchronizedMap(new LinkedHashMap<>());
+    private static final Map<String, String> MIME_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<String, String>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+                    return size() > 128;
+                }
+            }
+    );
 
     private volatile byte[] rawBytes;
     private volatile String contentType = "image/webp";
@@ -333,19 +348,29 @@ public class ImageViewerDialog extends Dialog {
         recycleCurrentBitmap();
         rawBytes = null;
 
-        byte[] cached = byteCache.get(targetUrl);
-        if (cached != null) {
-            String cachedMime = mimeCache.get(targetUrl);
+        byte[] memCached = MEMORY_CACHE.get(targetUrl);
+        if (memCached != null) {
+            String cachedMime = MIME_CACHE.get(targetUrl);
             if (!TextUtils.isEmpty(cachedMime)) {
                 contentType = cachedMime;
             }
-            loadingBar.setVisibility(View.VISIBLE);
-            new Thread(() -> decodeAndShow(cached, token)).start();
+            loadingBar.setVisibility(View.GONE);
+            new Thread(() -> decodeAndShow(memCached, token)).start();
             return;
         }
 
         loadingBar.setVisibility(View.VISIBLE);
         new Thread(() -> {
+            byte[] diskCached = readDiskCache(targetUrl);
+            if (diskCached != null) {
+                putMemoryCache(targetUrl, diskCached);
+                String cachedMime = MIME_CACHE.get(targetUrl);
+                if (!TextUtils.isEmpty(cachedMime) && token == requestToken) {
+                    contentType = cachedMime;
+                }
+                decodeAndShow(diskCached, token);
+                return;
+            }
             HttpURLConnection conn = null;
             try {
                 URL url = new URL(targetUrl);
@@ -388,8 +413,9 @@ public class ImageViewerDialog extends Dialog {
                     }
                 }
                 byte[] data = bos.toByteArray();
-                byteCache.put(targetUrl, data);
-                mimeCache.put(targetUrl, mime);
+                putMemoryCache(targetUrl, data);
+                MIME_CACHE.put(targetUrl, mime);
+                writeDiskCache(targetUrl, data);
                 if (token == requestToken) {
                     contentType = mime;
                 }
@@ -627,6 +653,114 @@ public class ImageViewerDialog extends Dialog {
         if (lower.endsWith(".bmp")) return "image/bmp";
         if (lower.endsWith(".avif")) return "image/avif";
         return "image/webp";
+    }
+
+    private static void putMemoryCache(String url, byte[] data) {
+        if (url != null && data != null && data.length <= MAX_MEMORY_ITEM_BYTES) {
+            MEMORY_CACHE.put(url, data);
+        }
+    }
+
+    private File getDiskCacheFile(String url) {
+        File dir = new File(activity.getCacheDir(), DISK_CACHE_DIR);
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] hash = md.digest(url.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                sb.append(String.format("%02x", b));
+            }
+            return new File(dir, sb.toString() + ".bin");
+        } catch (Exception e) {
+            return new File(dir, Math.abs(url.hashCode()) + ".bin");
+        }
+    }
+
+    private byte[] readDiskCache(String url) {
+        try {
+            File f = getDiskCacheFile(url);
+            if (!f.exists() || f.length() <= 0) return null;
+            //noinspection ResultOfMethodCallIgnored
+            f.setLastModified(System.currentTimeMillis());
+            ByteArrayOutputStream bos = new ByteArrayOutputStream((int) Math.min(f.length(), 2 * 1024 * 1024));
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = fis.read(buf)) != -1) {
+                    bos.write(buf, 0, n);
+                }
+            }
+            return bos.toByteArray();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void writeDiskCache(String url, byte[] data) {
+        try {
+            File f = getDiskCacheFile(url);
+            try (FileOutputStream fos = new FileOutputStream(f)) {
+                fos.write(data);
+            }
+            trimDiskCacheIfNeeded(f.getParentFile());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private long getMaxDiskCacheBytes() {
+        int mb = new SiteStore(activity).getMaxCacheMb();
+        return mb * 1024L * 1024L;
+    }
+
+    private void trimDiskCacheIfNeeded(File dir) {
+        trimDiskCacheDir(dir, getMaxDiskCacheBytes());
+    }
+
+    private static void trimDiskCacheDir(File dir, long maxBytes) {
+        if (dir == null || !dir.exists()) return;
+        File[] files = dir.listFiles();
+        if (files == null || files.length == 0) return;
+        long total = 0;
+        for (File f : files) total += f.length();
+        if (total <= maxBytes) return;
+        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+        for (File f : files) {
+            if (total <= maxBytes) break;
+            long len = f.length();
+            if (f.delete()) total -= len;
+        }
+    }
+
+    public static long getDiskCacheSizeBytes(Context context) {
+        File dir = new File(context.getCacheDir(), DISK_CACHE_DIR);
+        if (!dir.exists()) return 0L;
+        File[] files = dir.listFiles();
+        if (files == null) return 0L;
+        long total = 0L;
+        for (File f : files) total += f.length();
+        return total;
+    }
+
+    public static void trimDiskCacheNow(Context context, long maxBytes) {
+        File dir = new File(context.getCacheDir(), DISK_CACHE_DIR);
+        trimDiskCacheDir(dir, maxBytes);
+    }
+
+    public static void clearAllCache(Context context) {
+        MEMORY_CACHE.clear();
+        MIME_CACHE.clear();
+        File dir = new File(context.getCacheDir(), DISK_CACHE_DIR);
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File f : files) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            }
+        }
     }
 
     private static void applyTrustAllSsl(HttpsURLConnection conn) {
