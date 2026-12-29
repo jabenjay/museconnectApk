@@ -377,6 +377,13 @@ public class ImageViewerDialog extends Dialog {
             imageView.setTranslationX(rawTotalX * 0.25f);
             return;
         }
+        if (rawTotalX == 0f) {
+            imageView.setTranslationX(0f);
+            if (neighborView.getVisibility() == View.VISIBLE && activeNeighborDir != 0) {
+                neighborView.setTranslationX(activeNeighborDir * getPageStride());
+            }
+            return;
+        }
         int dir = rawTotalX < 0 ? 1 : -1;
         int nextIdx = currentIndex + dir;
         if (nextIdx < 0 || nextIdx >= imageUrls.size()) {
@@ -1298,7 +1305,13 @@ public class ImageViewerDialog extends Dialog {
             if (velocityTracker == null) {
                 velocityTracker = VelocityTracker.obtain();
             }
-            velocityTracker.addMovement(event);
+            // 使用屏幕绝对坐标，避免 View 本身 translationX/Y 变化导致下一帧 getX()/getY() 反向回弹振荡
+            float rawX = event.getRawX();
+            float rawY = event.getRawY();
+            MotionEvent vtEvent = MotionEvent.obtain(event);
+            vtEvent.offsetLocation(rawX - event.getX(), rawY - event.getY());
+            velocityTracker.addMovement(vtEvent);
+            vtEvent.recycle();
 
             scaleDetector.onTouchEvent(event);
             gestureDetector.onTouchEvent(event);
@@ -1307,10 +1320,10 @@ public class ImageViewerDialog extends Dialog {
 
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    downX = event.getX();
-                    downY = event.getY();
-                    lastX = downX;
-                    lastY = downY;
+                    downX = rawX;
+                    downY = rawY;
+                    lastX = rawX;
+                    lastY = rawY;
                     swipeMode = 0;
                     isDragging = true;
                     multiTouchOccurred = false;
@@ -1325,15 +1338,15 @@ public class ImageViewerDialog extends Dialog {
                 case MotionEvent.ACTION_MOVE:
                     if (isDragging && !scaleDetector.isInProgress() && !multiTouchOccurred
                             && event.getPointerCount() == 1) {
-                        float dx = event.getX() - lastX;
-                        float dy = event.getY() - lastY;
+                        float dx = rawX - lastX;
+                        float dy = rawY - lastY;
                         if (isZoomed) {
                             matrix.postTranslate(dx, dy);
                             fixTranslation();
                             setImageMatrix(matrix);
                         } else {
-                            float totalX = event.getX() - downX;
-                            float totalY = event.getY() - downY;
+                            float totalX = rawX - downX;
+                            float totalY = rawY - downY;
                             if (swipeMode == 0 && (Math.abs(totalX) > touchSlop || Math.abs(totalY) > touchSlop)) {
                                 swipeMode = Math.abs(totalX) >= Math.abs(totalY) ? 1 : 2;
                             }
@@ -1351,14 +1364,14 @@ public class ImageViewerDialog extends Dialog {
                             }
                         }
                     }
-                    lastX = event.getX();
-                    lastY = event.getY();
+                    lastX = rawX;
+                    lastY = rawY;
                     break;
 
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    float totalX = event.getX() - downX;
-                    float totalY = event.getY() - downY;
+                    float totalX = rawX - downX;
+                    float totalY = rawY - downY;
                     velocityTracker.computeCurrentVelocity(1000);
                     float vx = velocityTracker.getXVelocity();
                     float vy = velocityTracker.getYVelocity();

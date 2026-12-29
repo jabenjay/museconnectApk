@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.4.5 (2026-12-29)
+- 修复图片查看器慢速左右滑动时相邻两张图片疯狂左右晃动的根因：`ZoomableImageView.onTouchEvent()` 改用屏幕绝对坐标 `getRawX()` / `getRawY()` 计算拖动位移与惯性速度，消除 View 本身 `translationX/Y` 变化导致下一帧局部坐标反向回弹的正反馈振荡（同时修复垂直下拉关闭手势与中点方向抖动）。
+
 ## v1.4.4 (2026-12-29)
 - 强化切换应用/后台期间的实时连接保活：
   - 重写 `WebView.onWindowVisibilityChanged()`：开启后台保活且未退出页面时保持 Chromium 可见态，防止切后台后 JS 定时器、心跳与长连接（SSE / WebSocket）被系统挂起节流。
