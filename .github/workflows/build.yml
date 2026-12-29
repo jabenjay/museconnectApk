@@ -35,6 +35,14 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
+      - name: Read versionName from Gradle
+        id: ver
+        run: |
+          VER="$(grep -oE 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
+          echo "Detected version: v$VER"
+
       - name: Build minified Release APK
         run: gradle assembleRelease --no-daemon
 
@@ -50,9 +58,11 @@ jobs:
           name: MuseConnect-release-apk
           path: dist/MuseConnect.apk
 
-      - name: Publish GitHub Release on tag push
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: MuseConnect ${{ steps.ver.outputs.tag }}
           files: dist/MuseConnect.apk
           generate_release_notes: true
+          make_latest: "true"

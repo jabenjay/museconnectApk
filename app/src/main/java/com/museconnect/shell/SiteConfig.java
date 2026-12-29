@@ -51,6 +51,7 @@ public class SiteConfig {
     public boolean ignoreSsl = false;
     public String customCss = "";
     public boolean forceSelectText = false;
+    public boolean compactChatHeader = true;
     public String bgColor = "";
     public List<Bookmark> bookmarks = new ArrayList<>();
 
@@ -87,6 +88,7 @@ public class SiteConfig {
             obj.put("ignoreSsl", ignoreSsl);
             obj.put("customCss", customCss);
             obj.put("forceSelectText", forceSelectText);
+            obj.put("compactChatHeader", compactChatHeader);
             obj.put("bgColor", bgColor);
             JSONArray bmArr = new JSONArray();
             if (bookmarks != null) {
@@ -116,6 +118,7 @@ public class SiteConfig {
         s.ignoreSsl = obj.optBoolean("ignoreSsl", false);
         s.customCss = obj.optString("customCss", "");
         s.forceSelectText = obj.optBoolean("forceSelectText", false);
+        s.compactChatHeader = obj.optBoolean("compactChatHeader", true);
         s.bgColor = obj.optString("bgColor", "");
         JSONArray bmArr = obj.optJSONArray("bookmarks");
         if (bmArr != null) {

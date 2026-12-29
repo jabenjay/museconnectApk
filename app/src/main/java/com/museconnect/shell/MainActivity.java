@@ -662,6 +662,72 @@ public class MainActivity extends Activity {
                     + "})();";
             view.evaluateJavascript(js, null);
         }
+        if (currentSite.compactChatHeader) {
+            injectCompactChatHeader(view);
+        }
+    }
+
+    /**
+     * 针对 MuseConnect 手机端群聊页：将第二行的模式下拉框（如「多轮接力」）与设置滑块按钮
+     * 合并到第一行频道标题（如「日常聊天」）右侧空白处，节省纵向聊天可视空间。
+     */
+    private void injectCompactChatHeader(WebView view) {
+        String js = "(function(){"
+                + "if(window.__museCompactHeaderInstalled) { if(window.__museCompactApply) window.__museCompactApply(); return; }"
+                + "window.__museCompactHeaderInstalled = true;"
+                + "var styleId='__muse_compact_header_css';"
+                + "if(!document.getElementById(styleId)){"
+                + "  var st=document.createElement('style');"
+                + "  st.id=styleId;"
+                + "  st.textContent='"
+                + "    .muse-compact-parent{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:space-between!important;gap:6px!important;padding-top:6px!important;padding-bottom:6px!important;height:auto!important;min-height:42px!important;}"
+                + "    .muse-compact-title{flex:1 1 auto!important;min-width:0!important;width:auto!important;margin:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;}"
+                + "    .muse-compact-controls{flex:0 0 auto!important;width:auto!important;display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;gap:4px!important;margin:0!important;padding:0!important;}"
+                + "    .muse-compact-controls button,.muse-compact-controls [role=combobox]{height:30px!important;min-height:30px!important;padding-left:8px!important;padding-right:6px!important;font-size:12px!important;white-space:nowrap!important;}"
+                + "  ';"
+                + "  document.head.appendChild(st);"
+                + "}"
+                + "var modeRe=/多轮接力|并行回复|顺序接力|提及或全员|主持人/;"
+                + "function findModeControl(){"
+                + "  var nodes=document.querySelectorAll('button,[role=combobox]');"
+                + "  for(var i=0;i<nodes.length;i++){"
+                + "    var t=(nodes[i].innerText||'').trim();"
+                + "    if(t.length>0 && t.length<=10 && modeRe.test(t)) return nodes[i];"
+                + "  }"
+                + "  return null;"
+                + "}"
+                + "function apply(){"
+                + "  var modeBtn=findModeControl();"
+                + "  if(!modeBtn) return;"
+                + "  var ctrlGroup=modeBtn.parentElement;"
+                + "  if(!ctrlGroup) return;"
+                + "  if(ctrlGroup.children.length===1 && ctrlGroup.parentElement && ctrlGroup.parentElement.children.length<=3){"
+                + "    ctrlGroup=ctrlGroup.parentElement;"
+                + "  }"
+                + "  var header=ctrlGroup.parentElement;"
+                + "  if(!header) return;"
+                + "  var sibling=null;"
+                + "  for(var i=0;i<header.children.length;i++){"
+                + "    var ch=header.children[i];"
+                + "    if(ch!==ctrlGroup){ sibling=ch; break; }"
+                + "  }"
+                + "  if(!sibling) return;"
+                + "  if(header.classList.contains('muse-compact-parent')) return;"
+                + "  header.classList.add('muse-compact-parent');"
+                + "  sibling.classList.add('muse-compact-title');"
+                + "  ctrlGroup.classList.add('muse-compact-controls');"
+                + "}"
+                + "window.__museCompactApply=apply;"
+                + "apply();"
+                + "var pending=false;"
+                + "var obs=new MutationObserver(function(){"
+                + "  if(pending) return;"
+                + "  pending=true;"
+                + "  setTimeout(function(){ pending=false; apply(); }, 180);"
+                + "});"
+                + "obs.observe(document.body||document.documentElement,{childList:true,subtree:true});"
+                + "})();";
+        view.evaluateJavascript(js, null);
     }
 
     private void tryAutofillToken(WebView view) {
@@ -964,6 +1030,13 @@ public class MainActivity extends Activity {
             if (webView != null) injectSiteEnhancements(webView);
             showSettingsHomeDialog();
         }, dialog, false);
+        addMenuRow(root, "紧凑群聊顶栏", (currentSite != null && currentSite.compactChatHeader) ? "已开启" : "已关闭", () -> {
+            if (currentSite == null) return;
+            currentSite.compactChatHeader = !currentSite.compactChatHeader;
+            store.upsertSite(currentSite);
+            if (webView != null) webView.reload();
+            showSettingsHomeDialog();
+        }, dialog, false);
         addMenuRow(root, "退出当前站点 / 重新登录", "", this::showLogoutConfirmDialog, dialog, true);
 
         addSectionHeader(root, "安全与诊断");
@@ -1001,7 +1074,7 @@ public class MainActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.0.7";
+            return "1.0.8";
         }
     }
 
