@@ -123,6 +123,9 @@ public class MainActivity extends Activity {
             String startUrl = getStartUrlForSite(currentSite);
             loadUrl(startUrl);
         }
+
+        // 启动时静默检查 GitHub Release 是否有新版本
+        UpdateChecker.check(this, false);
     }
 
     @Override
@@ -811,6 +814,9 @@ public class MainActivity extends Activity {
             }
         });
 
+        items.add("检查更新");
+        actions.add(() -> UpdateChecker.check(this, true));
+
         items.add("调试日志面板（" + debugLogs.size() + " 条）");
         actions.add(this::showDebugLogDialog);
 
@@ -974,6 +980,7 @@ public class MainActivity extends Activity {
                 "屏幕常亮：" + (store.isKeepScreenOn() ? "已开启" : "已关闭"),
                 "顶栏自动隐藏：" + (store.isAutoHideTopBar() ? "已开启" : "已关闭"),
                 "沉浸全屏：" + (store.isImmersive() ? "已开启" : "已关闭"),
+                "关于与检查更新",
                 "退出当前站点 / 重新登录"
         };
         new AlertDialog.Builder(this)
@@ -1008,8 +1015,36 @@ public class MainActivity extends Activity {
                             applyImmersiveMode();
                             break;
                         case 7:
+                            showAboutDialog();
+                            break;
+                        case 8:
                             showLogoutConfirmDialog();
                             break;
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void showAboutDialog() {
+        String ver = "1.0.6";
+        try {
+            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        String msg = "应用名称：MuseConnect\n"
+                + "当前版本：v" + ver + "\n"
+                + "项目仓库：github.com/jabenjay/museconnectApk\n"
+                + "说明：超轻量零第三方依赖全屏 WebView 外壳，支持多站点切换、内/公网双地址、图片放大预览、页面持久化与启动检查更新。";
+        new AlertDialog.Builder(this)
+                .setTitle("关于与更新")
+                .setMessage(msg)
+                .setPositiveButton("检查更新", (d, w) -> UpdateChecker.check(this, true))
+                .setNeutralButton("打开仓库", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/jabenjay/museconnectApk")));
+                    } catch (ActivityNotFoundException ignored) {
                     }
                 })
                 .setNegativeButton("关闭", null)

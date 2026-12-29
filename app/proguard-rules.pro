@@ -8,3 +8,4 @@
 -keep class com.museconnect.shell.SiteConfig { *; }
 -keep class com.museconnect.shell.SiteConfig$Bookmark { *; }
 -keep class com.museconnect.shell.SiteStore { *; }
+-keep class com.museconnect.shell.UpdateChecker { *; }
