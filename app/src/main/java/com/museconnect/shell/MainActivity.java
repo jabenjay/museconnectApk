@@ -96,6 +96,16 @@ public class MainActivity extends Activity {
     private ProgressBar progressBar;
     private View revealBarStrip;
     private boolean topBarFusedHidden = false;
+    private FrameLayout splashOverlay;
+    private View splashIconBadge;
+    private android.animation.ObjectAnimator splashPulseX;
+    private android.animation.ObjectAnimator splashPulseY;
+    private boolean splashDismissed = false;
+    private boolean splashDismissScheduled = false;
+    private long splashShownAt = 0L;
+    private String pendingRestoreUrl = null;
+    private boolean restoreUrlAttempted = false;
+    private String lastWebThemeLabel = "";
 
     private ValueCallback<Uri[]> filePathCallback;
     private PermissionRequest pendingWebPermission;
@@ -128,8 +138,12 @@ public class MainActivity extends Activity {
         }
 
         if (currentSite == null || TextUtils.isEmpty(currentSite.getActiveBaseUrl())) {
+            dismissSplashNow();
             showSiteEditorDialog(null, true);
         } else {
+            if (!TextUtils.isEmpty(currentSite.lastUrl)) {
+                pendingRestoreUrl = currentSite.lastUrl;
+            }
             applySiteConfig(currentSite);
             loadUrl(getStartUrlForSite(currentSite));
         }
@@ -329,7 +343,72 @@ public class MainActivity extends Activity {
             });
         }
 
-        setContentView(rootLayout);
+        FrameLayout outer = new FrameLayout(this);
+        outer.addView(rootLayout, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        boolean dark = isDarkTheme();
+        splashOverlay = new FrameLayout(this);
+        splashOverlay.setBackgroundColor(TgUi.bg(dark));
+        splashOverlay.setClickable(true);
+        splashOverlay.setFocusable(true);
+
+        LinearLayout splashCenter = new LinearLayout(this);
+        splashCenter.setOrientation(LinearLayout.VERTICAL);
+        splashCenter.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        FrameLayout iconCard = new FrameLayout(this);
+        iconCard.setBackground(TgUi.roundRect(Color.parseColor("#0F766E"), dp(22), Color.TRANSPARENT, 0));
+        ImageView iconImg = new ImageView(this);
+        iconImg.setImageResource(R.drawable.ic_launcher_foreground);
+        iconImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iconCard.addView(iconImg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        splashIconBadge = iconCard;
+        splashCenter.addView(iconCard, new LinearLayout.LayoutParams(dp(76), dp(76)));
+
+        TextView splashTitle = new TextView(this);
+        splashTitle.setText("MuseConnect");
+        splashTitle.setTextSize(17);
+        splashTitle.setTypeface(null, Typeface.BOLD);
+        splashTitle.setTextColor(TgUi.textPrimary(dark));
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.topMargin = dp(16);
+        splashCenter.addView(splashTitle, stLp);
+
+        ProgressBar splashSpinner = new ProgressBar(this);
+        splashSpinner.setIndeterminate(true);
+        splashSpinner.setIndeterminateTintList(
+                android.content.res.ColorStateList.valueOf(TgUi.accent(dark)));
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(dp(22), dp(22));
+        spLp.topMargin = dp(20);
+        splashCenter.addView(splashSpinner, spLp);
+
+        FrameLayout.LayoutParams scLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+        );
+        splashOverlay.addView(splashCenter, scLp);
+
+        outer.addView(splashOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        splashShownAt = android.os.SystemClock.elapsedRealtime();
+        startSplashPulse();
+        // 兜底：最多 6.5 秒后自动收起启动动画，防止断网或异常地址卡住
+        if (splashOverlay != null) {
+            splashOverlay.postDelayed(this::dismissSplashNow, 6500L);
+        }
+
+        setContentView(outer);
     }
 
     private void applyTheme() {
@@ -654,7 +733,70 @@ public class MainActivity extends Activity {
         revealBarStrip.setVisibility((visible || topBarFusedHidden) ? View.GONE : View.VISIBLE);
     }
 
+    private void startSplashPulse() {
+        if (splashIconBadge == null || splashDismissed) return;
+        splashPulseX = android.animation.ObjectAnimator.ofFloat(splashIconBadge, "scaleX", 1f, 1.07f, 1f);
+        splashPulseY = android.animation.ObjectAnimator.ofFloat(splashIconBadge, "scaleY", 1f, 1.07f, 1f);
+        android.animation.ObjectAnimator sx = splashPulseX;
+        android.animation.ObjectAnimator sy = splashPulseY;
+        sx.setDuration(1100);
+        sy.setDuration(1100);
+        sx.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        sy.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        sx.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        sy.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        sx.start();
+        sy.start();
+    }
+
+    private void scheduleDismissSplash() {
+        if (splashDismissed || splashDismissScheduled || splashOverlay == null) return;
+        splashDismissScheduled = true;
+        long elapsed = android.os.SystemClock.elapsedRealtime() - splashShownAt;
+        long minHold = 550L;
+        long delay = Math.max(220L, minHold - elapsed);
+        splashOverlay.postDelayed(this::dismissSplashNow, delay);
+    }
+
+    private void dismissSplashNow() {
+        if (splashDismissed || splashOverlay == null) return;
+        splashDismissed = true;
+        if (splashPulseX != null) { splashPulseX.cancel(); splashPulseX = null; }
+        if (splashPulseY != null) { splashPulseY.cancel(); splashPulseY = null; }
+        final FrameLayout overlay = splashOverlay;
+        overlay.animate()
+                .alpha(0f)
+                .scaleX(1.04f)
+                .scaleY(1.04f)
+                .setDuration(260)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+                .withEndAction(() -> {
+                    overlay.setVisibility(View.GONE);
+                    overlay.setClickable(false);
+                    overlay.setFocusable(false);
+                })
+                .start();
+    }
+
     private void setTopBarFusedHidden(boolean fused) {
+        if (fused && !splashDismissed) {
+            // 若自动登录后跳回了根路径，趁启动动画遮挡时直接跳回上次退出前的页面
+            if (!restoreUrlAttempted && !TextUtils.isEmpty(pendingRestoreUrl) && webView != null) {
+                String cur = webView.getUrl();
+                if (!TextUtils.isEmpty(cur) && !cur.equals(pendingRestoreUrl)) {
+                    String base = currentSite != null ? currentSite.getActiveBaseUrl() : "";
+                    String curNorm = cur.replaceAll("/+$", "");
+                    String baseNorm = base.replaceAll("/+$", "");
+                    if (curNorm.equals(baseNorm) || curNorm.equals(baseNorm + "/#") || curNorm.equals(baseNorm + "/overview")) {
+                        restoreUrlAttempted = true;
+                        webView.loadUrl(pendingRestoreUrl);
+                        return;
+                    }
+                }
+                restoreUrlAttempted = true;
+            }
+            scheduleDismissSplash();
+        }
         if (topBarFusedHidden == fused) return;
         topBarFusedHidden = fused;
         if (fused) {
@@ -834,12 +976,17 @@ public class MainActivity extends Activity {
                 + ".conversation-heading h1{"
                 + "font-size:13.5px!important;font-weight:650!important;color:var(--tg-bubble-in-fg)!important;"
                 + "}"
-                + ".conversation-actions{gap:3px!important;flex:0 0 auto!important;}"
-                + ".conversation-actions button,.conversation .mobile-sessions{"
-                + "min-height:28px!important;height:28px!important;border-radius:999px!important;font-size:12px!important;"
+                + ".conversation-actions{gap:4px!important;flex:0 0 auto!important;flex-wrap:nowrap!important;align-items:center!important;}"
+                + ".conversation-actions button,.conversation-actions .select-trigger,.conversation .mobile-sessions{"
+                + "width:auto!important;min-width:28px!important;max-width:none!important;"
+                + "min-height:28px!important;height:28px!important;padding:0 9px!important;"
+                + "white-space:nowrap!important;flex:0 0 auto!important;flex-wrap:nowrap!important;"
+                + "display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:3px!important;"
+                + "border-radius:999px!important;font-size:12px!important;line-height:1!important;"
                 + "}"
-                + ".conversation .mobile-sessions,.conversation .refresh-messages{"
-                + "width:28px!important;height:28px!important;padding:0!important;border-radius:999px!important;"
+                + ".conversation-actions button *,.conversation-actions .select-trigger *{white-space:nowrap!important;}"
+                + ".conversation .mobile-sessions,.conversation .refresh-messages,.conversation-actions .refresh-messages{"
+                + "width:28px!important;min-width:28px!important;height:28px!important;padding:0!important;border-radius:999px!important;"
                 + "}"
                 + ".conversation-header svg{width:16px!important;height:16px!important;}"
                 + ".chat-viewport,.gc-viewport{"
@@ -863,31 +1010,48 @@ public class MainActivity extends Activity {
                 + ".message-actions{gap:0!important;}"
                 + ".message-actions button{width:24px!important;height:24px!important;border-radius:999px!important;opacity:0.72!important;}"
                 + ".chat-bubble{"
-                + "padding:5px 8px 6px!important;border:0!important;border-radius:15px 15px 15px 6px!important;"
+                + "padding:6px 10px 7px!important;border:0!important;border-radius:15px 15px 15px 6px!important;"
                 + "background:var(--tg-bubble-in)!important;color:var(--tg-bubble-in-fg)!important;"
                 + "box-shadow:var(--tg-shadow)!important;"
                 + "}"
                 + ".chat-message-own .chat-bubble{"
-                + "border:0!important;border-radius:15px 15px 6px 15px!important;"
+                + "padding:6px 11px 7px!important;border:0!important;border-radius:15px 15px 6px 15px!important;"
                 + "background:var(--tg-bubble-out)!important;color:var(--tg-bubble-out-fg)!important;"
                 + "box-shadow:var(--tg-shadow)!important;"
                 + "}"
-                + ".chat-bubble-content{font-size:14.5px!important;line-height:1.45!important;}"
+                + ".chat-message-own .chat-bubble .chat-bubble-content,"
+                + ".chat-message-own .chat-bubble :not(pre):not(code):not(button):not(svg):not(path):not([class*='file']):not([class*='attach']):not([class*='download']){"
+                + "background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;"
+                + "color:var(--tg-bubble-out-fg)!important;"
+                + "}"
+                + ".chat-bubble .chat-bubble-content{"
+                + "background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;"
+                + "padding:0!important;margin:0!important;font-size:14.5px!important;line-height:1.45!important;"
+                + "}"
+                + ".chat-message-own .chat-bubble p,.chat-message-own .chat-bubble-content p,.chat-bubble-content p{margin:0!important;padding:0!important;}"
+                + ".chat-message-own .message-main>div:not(.message-meta):not(.message-actions):not(.chat-bubble){background:transparent!important;border:0!important;box-shadow:none!important;}"
                 + ".chat-commentary .chat-bubble-content{color:var(--tg-meta)!important;font-size:13px!important;}"
                 + ".composer-foot{"
                 + "padding:6px 8px max(8px,env(safe-area-inset-bottom))!important;"
                 + "background:var(--tg-wall)!important;border-top:0!important;"
                 + "}"
                 + ".composer-width .chat-composer{"
-                + "min-height:48px!important;padding:4px 4px 4px 8px!important;border-radius:24px!important;"
+                + "display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;"
+                + "align-items:center!important;gap:4px!important;"
+                + "min-height:46px!important;padding:4px 4px 4px 8px!important;border-radius:24px!important;"
                 + "border:0.5px solid var(--tg-border-input)!important;"
                 + "background:var(--tg-composer-bg)!important;box-shadow:var(--tg-shadow)!important;"
                 + "}"
+                + ".composer-width .chat-composer textarea{flex:1 1 0px!important;min-width:0!important;}"
+                + ".composer-width .chat-composer .composer-actions,.composer-width .chat-composer .composer-row{display:contents!important;}"
+                + ".composer-width .chat-composer .add-attachment{order:-1!important;flex:0 0 auto!important;}"
+                + ".composer-width .chat-composer button[type='submit'],.composer-width .chat-composer button[aria-label*='发送']{order:2!important;flex:0 0 auto!important;}"
                 + ".composer-width .chat-composer:focus-within{"
                 + "border-color:var(--tg-accent)!important;box-shadow:0 0 0 1px var(--tg-accent),var(--tg-shadow)!important;"
                 + "}"
-                + ".chat-composer .add-attachment{width:34px!important;height:34px!important;border-radius:999px!important;}"
-                + ".chat-composer textarea{font-size:15px!important;line-height:1.4!important;color:var(--tg-bubble-in-fg)!important;}"
+                + ".chat-composer .add-attachment{width:34px!important;height:34px!important;border-radius:999px!important;align-self:center!important;}"
+                + ".chat-composer textarea{padding:2px 4px!important;margin:0!important;min-height:24px!important;font-size:15px!important;line-height:24px!important;align-self:center!important;color:var(--tg-bubble-in-fg)!important;}"
+                + ".chat-composer textarea::placeholder{line-height:24px!important;}"
                 + ".chat-composer button[type='submit'],.chat-composer button[aria-label*='发送']{"
                 + "width:40px!important;height:40px!important;border-radius:999px!important;"
                 + "background:var(--tg-accent)!important;color:#FFFFFF!important;border:0!important;"
@@ -906,7 +1070,7 @@ public class MainActivity extends Activity {
                 + "border-bottom:0.5px solid var(--tg-border)!important;"
                 + "}"
                 + ".gc-heading{flex:1 1 0px!important;min-width:0!important;flex-wrap:nowrap!important;gap:5px!important;}"
-                + ".gc-heading h1{font-size:12.5px!important;font-weight:650!important;flex:0 1 auto!important;color:var(--tg-bubble-in-fg)!important;"
+                + ".gc-heading h1{font-size:13.5px!important;font-weight:650!important;flex:0 1 auto!important;color:var(--tg-bubble-in-fg)!important;"
                 + "overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}"
                 + ".gc-member-chips{display:none!important;}"
                 + ".gc-head-actions{flex:0 0 auto!important;flex-wrap:nowrap!important;gap:3px!important;}"
@@ -919,7 +1083,7 @@ public class MainActivity extends Activity {
                 + "}"
                 + ".gc-icon-button,.gc-mobile-groups{width:28px!important;height:28px!important;flex:0 0 auto!important;border-radius:999px!important;color:var(--tg-meta)!important;}"
                 + ".gc-icon-button svg,.gc-mobile-groups svg{width:16px!important;height:16px!important;}"
-                + ".gc-stop-button{min-height:26px!important;height:26px!important;padding-inline:7px!important;font-size:11.5px!important;border-radius:999px!important;}"
+                + ".gc-stop-button{display:none!important;}"
                 + ".gc-stream-status{"
                 + "display:inline-flex!important;align-items:center!important;gap:4px!important;flex:0 0 auto!important;"
                 + "padding:0!important;margin:0!important;font-size:11px!important;white-space:nowrap!important;"
@@ -968,16 +1132,18 @@ public class MainActivity extends Activity {
                 + "background:var(--tg-wall)!important;border-top:0!important;"
                 + "}"
                 + ".gc-composer-box{"
-                + "align-items:flex-end!important;gap:4px!important;min-height:48px!important;"
+                + "align-items:center!important;gap:4px!important;min-height:48px!important;"
                 + "padding:4px 4px 4px 8px!important;border-radius:24px!important;"
                 + "border:0.5px solid var(--tg-border-input)!important;"
                 + "background:var(--tg-composer-bg)!important;box-shadow:var(--tg-shadow)!important;"
                 + "}"
                 + ".gc-composer-box:focus-within{border-color:var(--tg-accent)!important;box-shadow:0 0 0 1px var(--tg-accent),var(--tg-shadow)!important;}"
+                + ".gc-composer-box button{align-self:center!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;}"
                 + ".gc-composer-input{"
-                + "padding:7px 4px!important;font-size:15px!important;line-height:1.4!important;max-height:120px!important;"
-                + "color:var(--tg-bubble-in-fg)!important;"
+                + "padding:2px 4px!important;margin:0!important;min-height:24px!important;font-size:15px!important;line-height:24px!important;max-height:120px!important;"
+                + "align-self:center!important;color:var(--tg-bubble-in-fg)!important;"
                 + "}"
+                + ".gc-composer-input::placeholder{line-height:24px!important;}"
                 + ".gc-send{"
                 + "width:40px!important;height:40px!important;border-radius:999px!important;"
                 + "background:var(--tg-accent)!important;color:#FFFFFF!important;border:0!important;"
@@ -1069,11 +1235,11 @@ public class MainActivity extends Activity {
                 + "    ['circle',{cx:'12',cy:'12',r:'1.5',fill:'currentColor',stroke:'none'}],"
                 + "    ['circle',{cx:'12',cy:'19',r:'1.5',fill:'currentColor',stroke:'none'}]"
                 + "  ],function(){ window.MuseShell.openMenu(); });"
-                + "  var targetSiteParent=(gcActions && gcHeader) ? gcActions : topRight;"
+                + "  var targetSiteParent=topRight || gcActions;"
                 + "  var targetMenuParent=topRight || gcActions;"
                 + "  if(targetSiteParent && siteBtn.parentElement!==targetSiteParent){ targetSiteParent.appendChild(siteBtn); }"
                 + "  if(targetMenuParent && menuBtn.parentElement!==targetMenuParent){ targetMenuParent.appendChild(menuBtn); }"
-                + "  else if(targetSiteParent && targetSiteParent===targetMenuParent && targetMenuParent.lastElementChild!==menuBtn){ targetMenuParent.appendChild(menuBtn); }"
+                + "  if(targetSiteParent && targetSiteParent===targetMenuParent){ if(siteBtn.nextElementSibling!==menuBtn){ targetMenuParent.appendChild(siteBtn); targetMenuParent.appendChild(menuBtn); } }"
                 + "  if(topRight){"
                 + "    var tbBtns=topRight.querySelectorAll('button');"
                 + "    for(var ti=0;ti<tbBtns.length;ti++){"
@@ -1083,6 +1249,8 @@ public class MainActivity extends Activity {
                 + "      if(/深色|浅色|亮色|暗色|夜间|日间|dark|light/.test(lbl)){ btn.style.setProperty('display','none','important'); continue; }"
                 + "      var isPalette=/palette|配色|画板/.test(lbl) || (btn.querySelectorAll('svg circle').length>=3);"
                 + "      if(isPalette){"
+                + "        window.__musePaletteBtn=btn;"
+                + "        btn.style.setProperty('display','none','important');"
                 + "        var prev=btn.previousElementSibling;"
                 + "        if(prev && prev.tagName==='BUTTON' && prev.id!=='muse-native-menu-btn' && prev.id!=='muse-native-site-btn' && prev.querySelector('svg')){"
                 + "          prev.style.setProperty('display','none','important');"
@@ -1117,6 +1285,60 @@ public class MainActivity extends Activity {
                 + "  window.MuseShell.setFused(true);"
                 + "}"
                 + "window.__museSyncButtons=syncButtons;"
+                + "function __museProbeStyle(on){"
+                + "  var id='__muse_hide_probe'; var el=document.getElementById(id);"
+                + "  if(on){ if(!el){ el=document.createElement('style'); el.id=id; el.textContent='.menu-surface,[role=menu],[role=listbox],[data-radix-popper-content-wrapper],.select-content{opacity:0!important;pointer-events:none!important;transition:none!important;}'; (document.head||document.documentElement).appendChild(el); } }"
+                + "  else { if(el && el.parentNode){ el.parentNode.removeChild(el); } }"
+                + "}"
+                + "function __museCollectMenuItems(){"
+                + "  var nodes=document.querySelectorAll('[role=menuitem],[role=menuitemradio],[role=option],.menu-surface button,[data-radix-popper-content-wrapper] button,.select-content button,.select-item');"
+                + "  var out=[], seen={};"
+                + "  for(var i=0;i<nodes.length;i++){"
+                + "    var n=nodes[i];"
+                + "    if(!n || n.id==='muse-native-menu-btn' || n.id==='muse-native-site-btn') continue;"
+                + "    var r=n.getBoundingClientRect();"
+                + "    if(r.width<=0 || r.height<=0) continue;"
+                + "    var txt=(n.textContent||'').replace(/\\s+/g,' ').trim();"
+                + "    if(!txt || txt.length>40 || seen[txt]) continue;"
+                + "    seen[txt]=1;"
+                + "    var ac=(n.getAttribute('aria-checked')==='true')||(n.getAttribute('aria-selected')==='true')||(n.getAttribute('data-state')==='checked')||(n.className&&String(n.className).indexOf('active')>=0);"
+                + "    out.push({index:i,label:txt,active:!!ac});"
+                + "  }"
+                + "  return out;"
+                + "}"
+                + "function __museCloseMenu(){ try{ document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true})); document.body.click(); }catch(e){} }"
+                + "window.__museReadPaletteOptions=function(){"
+                + "  var btn=window.__musePaletteBtn;"
+                + "  if(!btn){ if(window.MuseShell) window.MuseShell.onWebPaletteOptions('[]'); return; }"
+                + "  __museProbeStyle(true);"
+                + "  try{ btn.click(); }catch(e){}"
+                + "  setTimeout(function(){"
+                + "    var items=[];"
+                + "    try{ items=__museCollectMenuItems(); }catch(e){}"
+                + "    __museCloseMenu();"
+                + "    setTimeout(function(){ __museProbeStyle(false); },80);"
+                + "    if(window.MuseShell) window.MuseShell.onWebPaletteOptions(JSON.stringify(items));"
+                + "  },90);"
+                + "};"
+                + "window.__museSelectPaletteOption=function(targetLabel){"
+                + "  var btn=window.__musePaletteBtn;"
+                + "  if(!btn){ return; }"
+                + "  __museProbeStyle(true);"
+                + "  try{ btn.click(); }catch(e){}"
+                + "  setTimeout(function(){"
+                + "    var nodes=document.querySelectorAll('[role=menuitem],[role=menuitemradio],[role=option],.menu-surface button,[data-radix-popper-content-wrapper] button,.select-content button,.select-item');"
+                + "    for(var i=0;i<nodes.length;i++){"
+                + "      var n=nodes[i];"
+                + "      var txt=(n.textContent||'').replace(/\\s+/g,' ').trim();"
+                + "      if(txt===targetLabel){ try{ n.click(); }catch(e){} break; }"
+                + "    }"
+                + "    setTimeout(function(){"
+                + "      __museProbeStyle(false);"
+                + "      var isDark=document.documentElement.classList.contains('dark') || (document.body && document.body.classList.contains('dark')) || document.documentElement.getAttribute('data-theme')==='dark';"
+                + "      if(window.MuseShell) window.MuseShell.onWebThemeApplied(targetLabel, !!isDark);"
+                + "    },100);"
+                + "  },90);"
+                + "};"
                 + "syncButtons();"
                 + "if(!window.__museFuseObserver){"
                 + "  window.__museFuseObserver=true;"
@@ -1396,8 +1618,10 @@ public class MainActivity extends Activity {
 
             TgUi.addSectionLabel(sheet.content, dark, "外观与显示");
             LinearLayout lookCard = TgUi.createCard(this, dark);
+            String themeSub = !TextUtils.isEmpty(lastWebThemeLabel)
+                    ? lastWebThemeLabel : store.getThemeLabel();
             TgUi.addActionRow(lookCard, dark, "◑", TgUi.ICON_PURPLE, "主题",
-                    store.getThemeLabel(), false, true, false, () -> {
+                    themeSub, false, true, false, () -> {
                         sheet.dismiss();
                         showThemePickerDialog();
                     });
@@ -1502,7 +1726,7 @@ public class MainActivity extends Activity {
                         rebuild[0].run();
                     });
             String cacheSummary = formatBytesShort(ImageViewerDialog.getDiskCacheSizeBytes(this))
-                    + " / " + store.getMaxCacheMb() + " MB";
+                    + " / " + formatCacheMb(store.getMaxCacheMb());
             TgUi.addActionRow(secCard, dark, "💾", TgUi.ICON_BLUE, "最大图片缓存",
                     cacheSummary, false, true, false, () -> {
                         sheet.dismiss();
@@ -1530,7 +1754,7 @@ public class MainActivity extends Activity {
 
     private void showCacheLimitDialog() {
         boolean dark = isDarkTheme();
-        final int step = 16;
+        final int step = 32;
         final int minMb = SiteStore.MIN_MAX_CACHE_MB;
         final int maxMb = SiteStore.MAX_MAX_CACHE_MB;
         final int maxProgress = (maxMb - minMb) / step;
@@ -1549,7 +1773,7 @@ public class MainActivity extends Activity {
         valueLabel.setText("当前已用 " + formatBytesShort(usedBytes));
         topRow.addView(valueLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView pill = TgUi.createBadgePill(this, dark, currentMb + " MB");
+        TextView pill = TgUi.createBadgePill(this, dark, formatCacheMb(currentMb));
         topRow.addView(pill);
         dlg.content.addView(topRow);
 
@@ -1565,7 +1789,7 @@ public class MainActivity extends Activity {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 selectedMb[0] = minMb + progress * step;
-                pill.setText(selectedMb[0] + " MB");
+                pill.setText(formatCacheMb(selectedMb[0]));
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
             @Override public void onStopTrackingTouch(SeekBar sb) {}
@@ -1575,12 +1799,12 @@ public class MainActivity extends Activity {
         LinearLayout rangeRow = new LinearLayout(this);
         rangeRow.setOrientation(LinearLayout.HORIZONTAL);
         TextView minTv = new TextView(this);
-        minTv.setText(minMb + " MB");
+        minTv.setText(formatCacheMb(minMb));
         minTv.setTextSize(11);
         minTv.setTextColor(TgUi.textSecondary(dark));
         rangeRow.addView(minTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView maxTv = new TextView(this);
-        maxTv.setText(maxMb + " MB");
+        maxTv.setText(formatCacheMb(maxMb));
         maxTv.setTextSize(11);
         maxTv.setTextColor(TgUi.textSecondary(dark));
         rangeRow.addView(maxTv);
@@ -1605,7 +1829,7 @@ public class MainActivity extends Activity {
         okBtn.setOnClickListener(v -> {
             store.setMaxCacheMb(selectedMb[0]);
             ImageViewerDialog.trimDiskCacheNow(this, selectedMb[0] * 1024L * 1024L);
-            Toast.makeText(this, "已设为最大 " + selectedMb[0] + " MB", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "已设为最大 " + formatCacheMb(selectedMb[0]), Toast.LENGTH_SHORT).show();
             dlg.dismiss();
             showSettingsHomeDialog();
         });
@@ -1615,29 +1839,72 @@ public class MainActivity extends Activity {
         dlg.show();
     }
 
+    private static String formatCacheMb(int mb) {
+        if (mb >= 1024) {
+            if (mb % 1024 == 0) return (mb / 1024) + " GB";
+            return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+                    .replaceAll("0+$", "").replaceAll("\\.$", "");
+        }
+        return mb + " MB";
+    }
+
     private static String formatBytesShort(long bytes) {
         if (bytes < 1024L) return bytes + " B";
         if (bytes < 1024L * 1024L) return String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0);
-        return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+        if (bytes < 1024L * 1024L * 1024L) return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+        return String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
     }
 
     private void showThemePickerDialog() {
-        boolean dark = isDarkTheme();
-        String[] labels = new String[]{"跟随系统（默认）", "浅色（Telegram Day）", "深色（Telegram Night）"};
-        int checked = store.getThemeMode();
-        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "选择主题", true);
-        LinearLayout card = TgUi.createCard(this, dark);
-        for (int i = 0; i < labels.length; i++) {
-            final int mode = i;
-            TgUi.addRadioRow(card, dark, labels[i], "", checked == i, i == labels.length - 1, () -> {
-                store.setThemeMode(mode);
-                applyTheme();
-                applyImmersiveMode();
-                sheet.dismiss();
-                Toast.makeText(this, "已切换为：" + labels[mode], Toast.LENGTH_SHORT).show();
-            });
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "if(window.__museReadPaletteOptions){window.__museReadPaletteOptions();}else if(window.MuseShell){window.MuseShell.onWebPaletteOptions('[]');}",
+                    null
+            );
+        } else {
+            showWebThemePickerSheet(new ArrayList<>(), new ArrayList<>());
         }
-        sheet.content.addView(card);
+    }
+
+    private void showWebThemePickerSheet(List<String> webLabels, List<Boolean> webActives) {
+        boolean dark = isDarkTheme();
+        TgUi.Sheet sheet = TgUi.createBottomSheet(this, dark, "主题与配色", true);
+
+        if (!webLabels.isEmpty()) {
+            TgUi.addSectionLabel(sheet.content, dark, "调色板");
+            LinearLayout palCard = TgUi.createCard(this, dark);
+            for (int i = 0; i < webLabels.size(); i++) {
+                final String lbl = webLabels.get(i);
+                boolean active = webActives.get(i)
+                        || (!TextUtils.isEmpty(lastWebThemeLabel) && lastWebThemeLabel.equals(lbl));
+                TgUi.addRadioRow(palCard, dark, lbl, "", active, i == webLabels.size() - 1, () -> {
+                    lastWebThemeLabel = lbl;
+                    sheet.dismiss();
+                    if (webView != null) {
+                        String esc = lbl.replace("\\", "\\\\").replace("'", "\\'");
+                        webView.evaluateJavascript("window.__museSelectPaletteOption&&window.__museSelectPaletteOption('" + esc + "');", null);
+                    }
+                    Toast.makeText(this, "已切换为：" + lbl, Toast.LENGTH_SHORT).show();
+                });
+            }
+            sheet.content.addView(palCard);
+        } else {
+            String[] labels = new String[]{"跟随系统", "浅色", "深色"};
+            int checked = store.getThemeMode();
+            LinearLayout card = TgUi.createCard(this, dark);
+            for (int i = 0; i < labels.length; i++) {
+                final int mode = i;
+                TgUi.addRadioRow(card, dark, labels[i], "", checked == i, i == labels.length - 1, () -> {
+                    store.setThemeMode(mode);
+                    lastWebThemeLabel = "";
+                    applyTheme();
+                    applyImmersiveMode();
+                    sheet.dismiss();
+                    Toast.makeText(this, "已切换为：" + labels[mode], Toast.LENGTH_SHORT).show();
+                });
+            }
+            sheet.content.addView(card);
+        }
         sheet.show();
     }
 
@@ -2432,6 +2699,46 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setFused(boolean fused) {
             runOnUiThread(() -> setTopBarFusedHidden(fused));
+        }
+
+        @JavascriptInterface
+        public void onWebPaletteOptions(String json) {
+            runOnUiThread(() -> {
+                List<String> labels = new ArrayList<>();
+                List<Boolean> actives = new ArrayList<>();
+                try {
+                    org.json.JSONArray arr = new org.json.JSONArray(json);
+                    for (int i = 0; i < arr.length(); i++) {
+                        org.json.JSONObject obj = arr.getJSONObject(i);
+                        String lbl = obj.optString("label", "").trim();
+                        if (!TextUtils.isEmpty(lbl)) {
+                            labels.add(lbl);
+                            actives.add(obj.optBoolean("active", false));
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                showWebThemePickerSheet(labels, actives);
+            });
+        }
+
+        @JavascriptInterface
+        public void onWebThemeApplied(String label, boolean isDark) {
+            runOnUiThread(() -> {
+                lastWebThemeLabel = label != null ? label : "";
+                if (!TextUtils.isEmpty(lastWebThemeLabel)) {
+                    String lower = lastWebThemeLabel.toLowerCase();
+                    if (lower.contains("跟随") || lower.contains("system") || lower.contains("auto")) {
+                        store.setThemeMode(SiteStore.THEME_SYSTEM);
+                    } else if (isDark || lower.contains("深色") || lower.contains("暗色") || lower.contains("night") || lower.contains("dark")) {
+                        store.setThemeMode(SiteStore.THEME_DARK);
+                    } else if (lower.contains("浅色") || lower.contains("亮色") || lower.contains("day") || lower.contains("light")) {
+                        store.setThemeMode(SiteStore.THEME_LIGHT);
+                    }
+                }
+                applyTheme();
+                applyImmersiveMode();
+            });
         }
     }
 

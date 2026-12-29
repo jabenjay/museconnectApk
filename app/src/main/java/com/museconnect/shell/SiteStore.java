@@ -27,8 +27,8 @@ public class SiteStore {
     private static final String KEY_KEEP_ALIVE = "keep_alive_enabled";
     private static final String KEY_MAX_CACHE_MB = "max_image_cache_mb";
     public static final int DEFAULT_MAX_CACHE_MB = 64;
-    public static final int MIN_MAX_CACHE_MB = 16;
-    public static final int MAX_MAX_CACHE_MB = 512;
+    public static final int MIN_MAX_CACHE_MB = 32;
+    public static final int MAX_MAX_CACHE_MB = 2048;
 
     // 旧版字段（用于自动平滑迁移）
     private static final String LEGACY_SERVER_URL = "server_url";
