@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.0 (2026-12-30)
+- 修复对话台右上角「切换」按钮被挤成 `28px` 小圆圈导致文字紧贴边缘的问题：将 `.conversation .mobile-sessions` 从纯图标按钮规则中拆出，恢复 `width: auto` 与 `0 10px` 胶囊内边距，保持单行舒展显示。
+- 统一修复对话台（`.chat-composer textarea`）与群聊（`.gc-composer-input`）空输入框暗纹占位文字偏上的问题：利用 `:placeholder-shown` 锁定 `height: 36px`（`padding: 6px 4px` + `line-height: 24px` + `box-sizing: border-box`），实现占位文字严格垂直居中，输入多行时仍自动撑高至 `120px`。
+
 ## v1.4.9 (2026-12-30)
 - 将会话已见图片本地记忆上限从 `200` 张提升至 `400` 张。
 - 修复隔天重开 APP 往前翻图片又重新转圈加载的问题：
